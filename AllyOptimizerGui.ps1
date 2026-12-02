@@ -41,8 +41,15 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="AllyOptimizer" Width="720" Height="620" MinWidth="520" MinHeight="480"
-        WindowStartupLocation="CenterScreen" Background="#0E0E0E" Foreground="#F2F2F2"
+        WindowStartupLocation="CenterScreen" Foreground="#F2F2F2"
         FontFamily="Segoe UI" FontSize="14">
+  <Window.Background>
+    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+      <GradientStop Color="#107C10" Offset="0"/>
+      <GradientStop Color="#0B5A0B" Offset="0.55"/>
+      <GradientStop Color="#063806" Offset="1"/>
+    </LinearGradientBrush>
+  </Window.Background>
   <Grid Margin="24">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto"/>
@@ -54,12 +61,12 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
     </Grid.RowDefinitions>
 
     <StackPanel Grid.Row="0">
-      <TextBlock x:Name="Title" Text="AllyOptimizer" FontSize="28" FontWeight="SemiBold"/>
-      <TextBlock x:Name="Device" Foreground="#9A9A9A" Margin="0,4,0,0"/>
+      <TextBlock x:Name="Title" Text="AllyOptimizer" FontSize="28" FontWeight="SemiBold" Foreground="#9BF00B"/>
+      <TextBlock x:Name="Device" Foreground="#CFEFCF" Margin="0,4,0,0"/>
     </StackPanel>
 
     <StackPanel x:Name="Options" Grid.Row="1" Orientation="Horizontal" Margin="0,18,0,0">
-      <TextBlock Text="Mode" VerticalAlignment="Center" Margin="0,0,10,0" Foreground="#C8C8C8"/>
+      <TextBlock Text="Mode" VerticalAlignment="Center" Margin="0,0,10,0" Foreground="#CFEFCF"/>
       <ComboBox x:Name="Mode" Width="150" VerticalAlignment="Center">
         <ComboBoxItem Content="Handheld"/>
         <ComboBoxItem Content="PC"/>
@@ -69,26 +76,26 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
     </StackPanel>
 
     <Button x:Name="Go" Grid.Row="2" Content="Optimize" Height="64" Margin="0,18,0,0"
-            FontSize="22" FontWeight="SemiBold" Foreground="White" Background="#107C10"
+            FontSize="22" FontWeight="SemiBold" Foreground="#0B2A0B" Background="#9BF00B"
             BorderThickness="0" Cursor="Hand"/>
 
     <StackPanel Grid.Row="3" Margin="0,18,0,8">
       <TextBlock x:Name="Status" Text="One click does everything. A restore point is made first." TextWrapping="Wrap"/>
-      <ProgressBar x:Name="Progress" Height="6" Margin="0,10,0,0" Foreground="#107C10"
-                   Background="#2A2A2A" BorderThickness="0" Visibility="Hidden"/>
+      <ProgressBar x:Name="Progress" Height="6" Margin="0,10,0,0" Foreground="#9BF00B"
+                   Background="#063806" BorderThickness="0" Visibility="Hidden"/>
     </StackPanel>
 
     <TextBox x:Name="Log" Grid.Row="4" IsReadOnly="True" TextWrapping="NoWrap"
              VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
-             Background="#161616" Foreground="#BDBDBD" BorderBrush="#2A2A2A"
+             Background="#052A05" Foreground="#D6F5D6" BorderBrush="#9BF00B"
              FontFamily="Consolas" FontSize="12" Padding="8"/>
 
     <StackPanel x:Name="RestartRow" Grid.Row="5" Orientation="Horizontal" HorizontalAlignment="Right"
                 Margin="0,14,0,0" Visibility="Collapsed">
       <Button x:Name="RestartNow" Content="Restart now" Width="140" Height="36" Margin="0,0,10,0"
-              Foreground="White" Background="#107C10" BorderThickness="0"/>
+              Foreground="#0B2A0B" Background="#9BF00B" BorderThickness="0"/>
       <Button x:Name="CancelRestart" Content="Not now" Width="110" Height="36"
-              Foreground="#F2F2F2" Background="#2A2A2A" BorderThickness="0"/>
+              Foreground="#F2F2F2" Background="#063806" BorderThickness="0"/>
     </StackPanel>
   </Grid>
 </Window>
