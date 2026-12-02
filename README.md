@@ -1,51 +1,52 @@
 # AllyOptimizer
 
-One-command cleanup and setup for the **ROG Xbox Ally** and **ROG Xbox Ally X**, and for **regular Windows PCs**.
+One-button cleanup and setup for the **ROG Xbox Ally** and **ROG Xbox Ally X**, and for **regular Windows PCs**.
 
 It removes Windows bloat, turns off telemetry and ads, sets an Xbox wallpaper everywhere, installs your game launchers and Chrome, and frees up disk space. Everything the handheld needs (Xbox, Armoury Crate, the Store, AMD drivers) is left alone.
 
 Running SteamOS instead of Windows? Use [SteamOSOptimizer](https://github.com/LuscyPierson/SteamOSOptimizer).
 
-## Quick start (one command)
+## Quick start (one button)
 
-On the handheld or PC, open **Command Prompt** (or PowerShell), paste this and press Enter:
+The first time, on the handheld or PC, open **Command Prompt** (or PowerShell), paste this and press Enter:
 
 ```bat
 powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/LuscyPierson/AllyOptimizer/main/install.ps1 | iex"
 ```
 
-1. Click **Yes** on the Administrator prompt. That's the only click. Everything runs on its own, including the Xbox full screen experience setup, and the handheld restarts when it's done (press any key during the 60-second countdown to cancel).
-2. After the restart, Armoury Crate SE opens. Go to **Settings > Update Center > Check for updates** to install any ASUS BIOS and firmware updates. This is optional, because Windows Update already installed the ASUS drivers and firmware that ASUS publishes there.
+Click **Yes** on the Administrator prompt. The AllyOptimizer window opens, and an **AllyOptimizer** button is added to your desktop for next time. That button always runs the latest version.
 
-The command always downloads the latest version from this repository, so any change pushed here is used the next time it runs.
+1. Click **Optimize**. Everything runs, with live progress in the window. When it's done, the device restarts after a 60-second countdown (**Not now** cancels it).
+2. After the restart, the window opens again by itself and finishes the steps that need a restart first: app removals that got stuck, Xbox app and Gaming Services updates, and the Windows updates that only appear after a restart. If Windows needs more restarts for updates, it restarts and carries on, up to 3 times, then removes itself.
 
-If something goes wrong, the log is at `C:\ProgramData\AllyOptimizer\AllyOptimizer.log` on the device.
+Two things Windows doesn't let a script do. Both are one tap:
+- **Home app:** set it to Xbox in **Settings > Gaming > Full screen experience**. The window reminds you at the end.
+- **ASUS BIOS updates (Ally only):** Armoury Crate SE opens after the first restart. Install them from **Settings > Update Center**. This is optional, because Windows Update already installs the ASUS drivers and firmware that ASUS publishes there.
+
+If something goes wrong, the window says so, and the full log is at `C:\ProgramData\AllyOptimizer\AllyOptimizer.log`.
 
 ### Handheld or PC
 
-The same command works on both. It picks the mode on its own:
+The window picks the mode on its own, and you can change it in the **Mode** box before clicking Optimize:
 
-| Mode | Used on | Difference |
+| Mode | Picked for | Difference |
 |---|---|---|
 | **Handheld** | ROG Xbox Ally / Ally X | Every step. |
 | **PC** | Any other Windows PC | Skips the handheld-only steps (auto turn-off on battery, Armoury Crate SE) and keeps everyday apps: Notepad, Calculator, Paint, Photos, Snipping Tool, Camera, Sound Recorder, Sticky Notes and Clock. |
 
-To choose the mode yourself, put `set ALLY_MODE=PC && ` or `set ALLY_MODE=Handheld && ` in front of the command. For example, on a handheld that isn't an Xbox Ally (Legion Go, MSI Claw, original ROG Ally):
+Choose **Handheld** on a handheld that isn't an Xbox Ally (Legion Go, MSI Claw, original ROG Ally). Untick **Xbox full screen experience** to leave it out.
 
-```bat
-set ALLY_MODE=Handheld && powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/LuscyPierson/AllyOptimizer/main/install.ps1 | iex"
-```
+### Without the window
+
+For the console version, which starts straight away with no window, put `set ALLY_CONSOLE=1 && ` in front of the command. With it, `set ALLY_MODE=PC && `, `set ALLY_MODE=Handheld && ` and `set ALLY_FSE=0 && ` choose the mode and leave out the full screen experience.
 
 ## Quick start (from a folder)
 
 1. Copy the whole folder to the Ally or PC. Keep all the files together.
-2. Double-click **`Run AllyOptimizer.cmd`**.
-3. Click **Yes** on the Administrator (UAC) prompt.
-4. Type **Y** to start.
-5. When it finishes, type **Y** to restart.
-6. After the restart, Armoury Crate SE opens so you can install ASUS BIOS and firmware updates.
+2. Double-click **`Run AllyOptimizer.cmd`** and click **Yes** on the Administrator prompt.
+3. Click **Optimize**.
 
-The mode is picked the same way. To choose it, run `Main.ps1 -Mode PC` or `Main.ps1 -Mode Handheld`.
+To use the console version from the folder, run `Main.ps1` (`-Mode PC` or `-Mode Handheld` to choose the mode).
 
 ### Restore point
 
@@ -91,7 +92,8 @@ A System Restore point is always made first. If System Protection is off (common
 | File | Purpose |
 |---|---|
 | `install.ps1` | The one-command installer: downloads this repo from GitHub and runs `Main.ps1`. |
-| `Run AllyOptimizer.cmd` | Double-click this to run everything. |
+| `AllyOptimizerGui.ps1` | The one-button window. |
+| `Run AllyOptimizer.cmd` | Double-click this to open the window. |
 | `Main.ps1` | Asks for Administrator rights, confirms with you, runs every step, then restarts (asks first, or counts down 60 seconds when started by the one-line command). |
 | `AllyOptimizer.ps1` | All the functions that do the work. |
 | `xboxWallpaper.jpg` | The wallpaper. Replace it with any image of the same name to use your own. |
@@ -109,6 +111,7 @@ Then run any function. Add `-WhatIf` to see what it would do without changing an
 
 | Function | What it does |
 |---|---|
+| `Invoke-AllyFinishSetup` | The steps that need a restart first (run by the window after the restart). |
 | `Invoke-AllyOptimize` | Runs every step below, in order. Use `-Mode PC` or `-Mode Handheld` to choose the mode. |
 | `Get-AllyDevice` | Shows whether this is an Ally or an Ally X. |
 | `New-AllyRestorePoint` | Creates a restore point. |

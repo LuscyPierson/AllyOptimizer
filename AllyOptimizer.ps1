@@ -35,6 +35,8 @@
 # ---------------------------------------------------------------------------
 
 $script:AllyLogDir  = Join-Path $env:ProgramData 'AllyOptimizer'
+$script:AllyStateKey = 'HKLM:\SOFTWARE\AllyOptimizer'
+$script:AllyQuiet = $false   # true when run from the one-button window: no Settings/Store pop-ups
 $script:AllyLogFile = Join-Path $script:AllyLogDir 'AllyOptimizer.log'
 
 # Apps that are safe to remove on a gaming handheld.
@@ -914,7 +916,7 @@ function Install-AllyXboxApp {
                 Write-AllyLog "$($app.Name) is up to date ($($existing.Version))." 'OK'
             } else {
                 Write-AllyLog "Couldn't update $($app.Name) automatically (winget exit $code); opening its Store page - click Update." 'Warn'
-                Start-Process "ms-windows-store://pdp/?ProductId=$($app.StoreId)" -ErrorAction SilentlyContinue
+                if (-not $script:AllyQuiet) { Start-Process "ms-windows-store://pdp/?ProductId=$($app.StoreId)" -ErrorAction SilentlyContinue }
             }
             continue
         }
@@ -946,7 +948,7 @@ function Install-AllyXboxApp {
             Write-AllyLog "$($app.Name) installed." 'OK'
         } else {
             Write-AllyLog "$($app.Name) didn't install automatically; opening its Microsoft Store page - click Get." 'Warn'
-            Start-Process "ms-windows-store://pdp/?ProductId=$($app.StoreId)" -ErrorAction SilentlyContinue
+            if (-not $script:AllyQuiet) { Start-Process "ms-windows-store://pdp/?ProductId=$($app.StoreId)" -ErrorAction SilentlyContinue }
         }
     }
 }
@@ -1001,7 +1003,7 @@ function Enable-AllyFullScreenExperience {
 
     # 3. Home app choice lives in Settings.
     Write-AllyLog 'After restarting, go to Settings > Gaming > Full screen experience: set Home app to Xbox and turn on "Enter full screen experience on startup". Open it any time with Win+F11.' 'Info'
-    if (-not $NoOpenSettings -and $PSCmdlet.ShouldProcess('Settings > Gaming', 'Open')) {
+    if (-not $NoOpenSettings -and -not $script:AllyQuiet -and $PSCmdlet.ShouldProcess('Settings > Gaming', 'Open')) {
         Start-Process 'ms-settings:gaming' -ErrorAction SilentlyContinue
     }
 }
@@ -2096,6 +2098,7 @@ function Invoke-AllyOptimize {
                           Notepad, Calculator, Paint, Photos, Snipping Tool and other everyday apps.
                       The Xbox full screen experience is set up in both modes.
     .PARAMETER NoFullScreenExperience Don't set up the Xbox full screen experience.
+    .PARAMETER Quiet  Don't open Settings or Store pages (used by the one-button window).
     .PARAMETER Force  Same as -Mode Handheld (for handhelds that aren't detected as an Xbox Ally).
     .PARAMETER WaitForArmouryCrate Open Armoury Crate SE now and wait for its updates, instead of
                                    opening it after the restart.
@@ -2108,15 +2111,18 @@ function Invoke-AllyOptimize {
         [ValidateSet('Auto', 'Handheld', 'PC')] [string] $Mode = 'Auto',
         [switch] $Force,
         [switch] $WaitForArmouryCrate,
-        [switch] $NoFullScreenExperience
+        [switch] $NoFullScreenExperience,
+        [switch] $Quiet
     )
 
     Assert-AllyAdmin
+    $script:AllyQuiet = [bool]$Quiet
 
     $device = Get-AllyDevice
     if ($Force -and $Mode -eq 'Auto') { $Mode = 'Handheld' }
     if ($Mode -eq 'Auto') { $Mode = if ($device.IsAlly) { 'Handheld' } else { 'PC' } }
     $handheld = $Mode -eq 'Handheld'
+    Set-AllyRegistryValue -Path $script:AllyStateKey -Name 'Mode' -Value $Mode -Type String
     Write-AllyLog "Device: $($device.Manufacturer) $($device.Model) -> $($device.Variant) ($($device.RamGB) GB RAM). Mode: $Mode"
 
     $freeBefore = [math]::Round((Get-PSDrive -Name $env:SystemDrive.TrimEnd(':')).Free / 1GB, 1)
@@ -2154,7 +2160,7 @@ function Invoke-AllyOptimize {
     Clear-AllyTempFiles
 
     Register-AllyUpdateSchedule     # run all updates automatically once a month
-    [void](Wait-AllyInternet); Update-Ally -SkipArmouryCrate
+    [void](Wait-AllyInternet); Update-Ally -SkipArmouryCrate -Unattended:$Quiet
     Show-AllySummary -FreeGBBefore $freeBefore
     if (-not $handheld -or -not (Get-AllyArmouryCrateAppId)) {
         Write-AllyLog 'Armoury Crate SE step skipped (not installed or PC mode).' 'Skip'
@@ -2168,6 +2174,74 @@ function Invoke-AllyOptimize {
 }
 
 # ---------------------------------------------------------------------------
+# Finish setup after a restart
+# ---------------------------------------------------------------------------
+
+function Register-AllyResume {
+    <#
+    .SYNOPSIS Makes AllyOptimizer finish setting up by itself after the next sign-in: retries
+              stuck app removals, installs/updates the Xbox app and Gaming Services, and installs
+              the Windows updates that only appear after a restart. Removes itself when done.
+    .PARAMETER GuiPath Path to AllyOptimizerGui.ps1, which runs the finishing steps in its window.
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    param([Parameter(Mandatory)] [string] $GuiPath)
+
+    Assert-AllyAdmin
+    if (-not $PSCmdlet.ShouldProcess('\AllyOptimizer\Finish setup', 'Run once at next sign-in')) { return }
+    $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+    try {
+        $action    = New-ScheduledTaskAction -Execute 'powershell.exe' `
+                        -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$GuiPath`" -Resume"
+        $trigger   = New-ScheduledTaskTrigger -AtLogOn -User $user
+        $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Highest
+        $settings  = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+                        -ExecutionTimeLimit (New-TimeSpan -Hours 4)
+        Register-ScheduledTask -TaskPath '\AllyOptimizer\' -TaskName 'Finish setup' -Action $action -Trigger $trigger `
+            -Principal $principal -Settings $settings -Force -ErrorAction Stop | Out-Null
+        Write-AllyLog 'After the restart, AllyOptimizer finishes the remaining steps by itself.' 'OK'
+    } catch {
+        Write-AllyLog "Couldn't schedule the finishing steps - $($_.Exception.Message)" 'Warn'
+    }
+}
+
+function Unregister-AllyResume {
+    <# .SYNOPSIS Removes the "Finish setup" task. #>
+    [CmdletBinding(SupportsShouldProcess)]
+    param()
+    if (Get-ScheduledTask -TaskPath '\AllyOptimizer\' -TaskName 'Finish setup' -ErrorAction SilentlyContinue) {
+        if ($PSCmdlet.ShouldProcess('\AllyOptimizer\Finish setup', 'Remove')) {
+            Unregister-ScheduledTask -TaskPath '\AllyOptimizer\' -TaskName 'Finish setup' -Confirm:$false
+        }
+    }
+}
+
+function Invoke-AllyFinishSetup {
+    <#
+    .SYNOPSIS The steps that need a restart first. Run automatically at sign-in after Invoke-AllyOptimize.
+    .OUTPUTS $true if Windows Update needs another restart.
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    param([switch] $Quiet)
+
+    Assert-AllyAdmin
+    $script:AllyQuiet = [bool]$Quiet
+    $mode = (Get-ItemProperty -Path $script:AllyStateKey -Name 'Mode' -ErrorAction SilentlyContinue).Mode
+    if ($mode -notin 'Handheld', 'PC') { $mode = if ((Get-AllyDevice).IsAlly) { 'Handheld' } else { 'PC' } }
+    Write-AllyLog "Finishing setup after the restart (mode: $mode)..."
+
+    [void](Wait-AllyInternet -TimeoutSeconds 300)
+    # Removals that got stuck before the restart.
+    if ($mode -eq 'Handheld') { Remove-AllyBloatApps } else { Remove-AllyBloatApps -Keep $script:AllyPcKeepApps }
+    Install-AllyXboxApp
+    $reboot = Update-AllyWindows
+    Update-AllyStoreApps -Unattended
+    Update-AllyApps
+    Write-AllyLog 'Finishing steps done.' 'OK'
+    return [bool]$reboot
+}
+
+# ---------------------------------------------------------------------------
 # Loaded banner
 # ---------------------------------------------------------------------------
 
@@ -2176,7 +2250,8 @@ if ($MyInvocation.InvocationName -eq '.') {
     Write-Host 'AllyOptimizer loaded. Functions:' -ForegroundColor Cyan
     Get-Command -CommandType Function -Name '*-Ally*' |
         Where-Object { $_.Name -notin 'Write-AllyLog', 'Test-AllyProtected', 'Set-AllyRegistryValue', 'Assert-AllyAdmin', 'Test-AllyLauncherInstalled',
-                                   'New-AllyMonthlyTaskXml', 'Get-AllyWinget', 'Get-AllyArmouryCrateAppId' } |
+                                   'New-AllyMonthlyTaskXml', 'Get-AllyWinget', 'Get-AllyArmouryCrateAppId',
+                                   'Remove-AllyAppxPackage', 'Wait-AllyInternet', 'Get-AllyViVeTool' } |
         Sort-Object Name |
         ForEach-Object { Write-Host "  $($_.Name)" }
     Write-Host ''
