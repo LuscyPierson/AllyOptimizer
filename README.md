@@ -1,6 +1,6 @@
 # AllyOptimizer
 
-One-click cleanup and setup for the **ROG Xbox Ally** and **ROG Xbox Ally X**.
+One-command cleanup and setup for the **ROG Xbox Ally** and **ROG Xbox Ally X**.
 
 It removes Windows bloat, turns off telemetry and ads, sets an Xbox wallpaper everywhere, installs your game launchers and Chrome, and frees up disk space. Everything the handheld needs (Xbox, Armoury Crate, the Store, AMD drivers) is left alone.
 
@@ -12,7 +12,13 @@ On the handheld, open **Command Prompt** (or PowerShell), paste this and press E
 powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/LuscyPierson/AllyOptimizer/main/install.ps1 | iex"
 ```
 
-Click **Yes** on the Administrator prompt. It downloads the latest AllyOptimizer from GitHub and starts right away. When Armoury Crate SE opens, install its updates, then press **Enter**. At the end, type **Y** to restart.
+1. Click **Yes** on the Administrator prompt. Everything runs on its own, including the Xbox full screen experience setup.
+2. When Armoury Crate SE opens, install its updates, then press **Enter** in the AllyOptimizer window.
+3. When it finishes, type **Y** to restart.
+
+The command always downloads the latest version from this repository, so any change pushed here is used the next time it runs.
+
+If something goes wrong, the log is at `C:\ProgramData\AllyOptimizer\AllyOptimizer.log` on the handheld.
 
 To run it on a handheld that isn't a ROG Xbox Ally / Ally X:
 
