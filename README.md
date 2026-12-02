@@ -4,6 +4,8 @@ One-command cleanup and setup for the **ROG Xbox Ally** and **ROG Xbox Ally X**,
 
 It removes Windows bloat, turns off telemetry and ads, sets an Xbox wallpaper everywhere, installs your game launchers and Chrome, and frees up disk space. Everything the handheld needs (Xbox, Armoury Crate, the Store, AMD drivers) is left alone.
 
+Running SteamOS instead of Windows? Use [SteamOSOptimizer](https://github.com/LuscyPierson/SteamOSOptimizer).
+
 ## Quick start (one command)
 
 On the handheld or PC, open **Command Prompt** (or PowerShell), paste this and press Enter:
