@@ -870,6 +870,62 @@ function Get-AllyViVeTool {
     (Get-ChildItem -Path $viveDir -Filter 'ViVeTool.exe' -Recurse | Select-Object -First 1).FullName
 }
 
+$script:AllyXboxApps = @(
+    [PSCustomObject]@{ Name = 'Xbox app';        Appx = 'Microsoft.GamingApp';      StoreId = '9MV0B5HZVK9Z' }
+    [PSCustomObject]@{ Name = 'Gaming Services'; Appx = 'Microsoft.GamingServices'; StoreId = '9MWPM2CQNLHN' }
+)
+
+function Install-AllyXboxApp {
+    <#
+    .SYNOPSIS Installs the Xbox app and Gaming Services from the Microsoft Store if they're missing.
+    .DESCRIPTION Tries winget (Microsoft Store source), repairs winget's sources and tries again,
+                 and as a last resort opens the app's Store page so you can click Get.
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    param()
+
+    Assert-AllyAdmin
+    $winget = Get-AllyWinget
+    $repaired = $false
+
+    foreach ($app in $script:AllyXboxApps) {
+        if (Get-AppxPackage -AllUsers -Name $app.Appx -ErrorAction SilentlyContinue) {
+            Write-AllyLog "$($app.Name) already installed." 'Skip'
+            continue
+        }
+        if (-not $PSCmdlet.ShouldProcess($app.Name, 'Install from Microsoft Store')) { continue }
+        Write-AllyLog "$($app.Name) not found - installing..."
+
+        $installed = $false
+        if ($winget) {
+            for ($try = 1; $try -le 2 -and -not $installed; $try++) {
+                & $winget install --id $app.StoreId --source msstore --exact --accept-package-agreements `
+                    --accept-source-agreements --silent --disable-interactivity 2>&1 | Out-Null
+                $code = $LASTEXITCODE
+                $installed = [bool](Get-AppxPackage -AllUsers -Name $app.Appx -ErrorAction SilentlyContinue)
+                if (-not $installed -and $try -eq 1) {
+                    Write-AllyLog "winget couldn't install $($app.Name) (exit $code); repairing winget's Store source and trying again." 'Warn'
+                    if (-not $repaired) {
+                        & $winget source reset --force --disable-interactivity 2>&1 | Out-Null
+                        & $winget source update --disable-interactivity 2>&1 | Out-Null
+                        $repaired = $true
+                    }
+                    Start-Sleep -Seconds 5
+                }
+            }
+        } else {
+            Write-AllyLog 'winget not found; update "App Installer" from the Microsoft Store to enable automatic installs.' 'Warn'
+        }
+
+        if ($installed) {
+            Write-AllyLog "$($app.Name) installed." 'OK'
+        } else {
+            Write-AllyLog "$($app.Name) didn't install automatically; opening its Microsoft Store page - click Get." 'Warn'
+            Start-Process "ms-windows-store://pdp/?ProductId=$($app.StoreId)" -ErrorAction SilentlyContinue
+        }
+    }
+}
+
 function Enable-AllyFullScreenExperience {
     <#
     .SYNOPSIS Sets up the Xbox full screen experience (FSE): the console-style Xbox home that
@@ -892,26 +948,7 @@ function Enable-AllyFullScreenExperience {
     Write-AllyLog 'Setting up the Xbox full screen experience...'
 
     # 1. Xbox app + Gaming Services.
-    $winget = Get-AllyWinget
-    foreach ($app in @(
-        @{ Name = 'Xbox app';        Appx = 'Microsoft.GamingApp';      StoreId = '9MV0B5HZVK9Z' }
-        @{ Name = 'Gaming Services'; Appx = 'Microsoft.GamingServices'; StoreId = '9MWPM2CQNLHN' }
-    )) {
-        if (Get-AppxPackage -AllUsers -Name $app.Appx -ErrorAction SilentlyContinue) {
-            Write-AllyLog "$($app.Name) already installed." 'Skip'
-            continue
-        }
-        if (-not $PSCmdlet.ShouldProcess($app.Name, 'Install from Microsoft Store')) { continue }
-        if ($winget) {
-            & $winget install --id $app.StoreId --source msstore --accept-package-agreements --accept-source-agreements --silent --disable-interactivity 2>&1 | Out-Null
-        }
-        if (Get-AppxPackage -AllUsers -Name $app.Appx -ErrorAction SilentlyContinue) {
-            Write-AllyLog "$($app.Name) installed." 'OK'
-        } else {
-            Write-AllyLog "$($app.Name) didn't install automatically; opening its Microsoft Store page - click Get." 'Warn'
-            Start-Process "ms-windows-store://pdp/?ProductId=$($app.StoreId)" -ErrorAction SilentlyContinue
-        }
-    }
+    Install-AllyXboxApp
 
     # 2. Unlock on devices that don't ship with it.
     if ((Get-AllyDevice).IsAlly) {
@@ -1109,6 +1146,9 @@ function Show-AllySummary {
     $rows = [ordered]@{
         'Device'          = "$(if ($device.IsAlly) { $device.Variant } else { "$($device.Manufacturer) $($device.Model)".Trim() }) ($($device.RamGB) GB RAM)"
         'Free space'      = if ($FreeGBBefore) { "$freeNow GB (was $FreeGBBefore GB)" } else { "$freeNow GB" }
+    }
+    foreach ($x in $script:AllyXboxApps) {
+        $rows[$x.Name] = if (Get-AppxPackage -AllUsers -Name $x.Appx -ErrorAction SilentlyContinue) { 'Installed' } else { 'NOT installed' }
     }
     foreach ($l in $script:AllyLaunchers + $script:AllyChrome) {
         $rows[$l.Name] = if (Test-AllyLauncherInstalled $l) { 'Installed' } else { 'NOT installed' }
@@ -2083,6 +2123,7 @@ function Invoke-AllyOptimize {
 
     [void](Wait-AllyInternet); Install-AllyLaunchers
     [void](Wait-AllyInternet); Install-AllyChrome
+    [void](Wait-AllyInternet); Install-AllyXboxApp
     [void](Wait-AllyInternet); Install-AllyRuntimes
 
     Clear-AllyTempFiles
