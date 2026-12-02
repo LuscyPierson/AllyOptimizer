@@ -312,6 +312,36 @@ function Get-AllyBloatApps {
     }
 }
 
+function Remove-AllyAppxPackage {
+    <#
+    .SYNOPSIS Removes one app for all users, giving up after a time limit so a stuck removal
+              can't freeze the whole run.
+    .OUTPUTS 'OK', 'Timeout', or the error message.
+    #>
+    param(
+        [Parameter(Mandatory)] [string] $FullName,
+        [int] $TimeoutSeconds = 180
+    )
+    $job = Start-Job -ScriptBlock {
+        param($n)
+        Remove-AppxPackage -Package $n -AllUsers -ErrorAction Stop
+    } -ArgumentList $FullName
+    try {
+        if (-not (Wait-Job -Job $job -Timeout $TimeoutSeconds)) {
+            Stop-Job -Job $job
+            return 'Timeout'
+        }
+        try {
+            Receive-Job -Job $job -ErrorAction Stop | Out-Null
+            return 'OK'
+        } catch {
+            return $_.Exception.Message
+        }
+    } finally {
+        Remove-Job -Job $job -Force -ErrorAction SilentlyContinue
+    }
+}
+
 function Remove-AllyBloatApps {
     <#
     .SYNOPSIS Removes preinstalled consumer apps for all users and stops them reinstalling.
@@ -355,11 +385,12 @@ function Remove-AllyBloatApps {
 
         if ($PSCmdlet.ShouldProcess($name, 'Remove app')) {
             foreach ($p in $pkgs) {
-                try {
-                    Remove-AppxPackage -Package $p.PackageFullName -AllUsers -ErrorAction Stop
-                    Write-AllyLog "Removed: $name" 'OK'
-                } catch {
-                    Write-AllyLog "Failed to remove $name - $($_.Exception.Message)" 'Error'
+                Write-AllyLog "Removing $name..."
+                $result = Remove-AllyAppxPackage -FullName $p.PackageFullName
+                switch ($result) {
+                    'OK'      { Write-AllyLog "Removed: $name" 'OK' }
+                    'Timeout' { Write-AllyLog "Removing $name took over 3 minutes; skipped so the run can continue. Windows may finish removing it in the background." 'Warn' }
+                    default   { Write-AllyLog "Failed to remove $name - $result" 'Error' }
                 }
             }
             # De-provision so new user profiles / feature updates don't bring it back.
@@ -414,12 +445,17 @@ function Remove-AllyOneDrive {
     ) | Where-Object { Test-Path $_ } | Select-Object -First 1
 
     if ($setup) {
-        Start-Process $setup -ArgumentList '/uninstall' -Wait -NoNewWindow
-        Write-AllyLog 'OneDrive uninstalled.' 'OK'
+        Write-AllyLog 'Uninstalling OneDrive...'
+        $proc = Start-Process $setup -ArgumentList '/uninstall' -PassThru -NoNewWindow
+        if ($proc.WaitForExit(300000)) {
+            Write-AllyLog 'OneDrive uninstalled.' 'OK'
+        } else {
+            Write-AllyLog 'OneDrive uninstall took over 5 minutes; continuing. It may finish in the background.' 'Warn'
+        }
     } else {
         $winget = Get-Command winget -ErrorAction SilentlyContinue
         if ($winget) {
-            & winget uninstall --id Microsoft.OneDrive --silent --accept-source-agreements | Out-Null
+            & winget uninstall --id Microsoft.OneDrive --silent --accept-source-agreements --disable-interactivity | Out-Null
             Write-AllyLog 'OneDrive uninstall requested via winget.' 'OK'
         } else {
             Write-AllyLog 'OneDrive installer not found; it may already be removed.' 'Skip'

@@ -48,6 +48,23 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 }
 
 $Host.UI.RawUI.WindowTitle = 'AllyOptimizer'
+
+# Turn off QuickEdit for this window. With it on, clicking or touching the window pauses
+# the script (title shows "Select") until a key is pressed, which looks like a freeze.
+try {
+    Add-Type -Namespace AllyOptimizer -Name ConsoleMode -MemberDefinition @'
+[DllImport("kernel32.dll")] public static extern IntPtr GetStdHandle(int nStdHandle);
+[DllImport("kernel32.dll")] public static extern bool GetConsoleMode(IntPtr hConsoleHandle, out uint lpMode);
+[DllImport("kernel32.dll")] public static extern bool SetConsoleMode(IntPtr hConsoleHandle, uint dwMode);
+'@ -ErrorAction Stop
+    $stdin = [AllyOptimizer.ConsoleMode]::GetStdHandle(-10)
+    [uint32] $mode = 0
+    if ([AllyOptimizer.ConsoleMode]::GetConsoleMode($stdin, [ref] $mode)) {
+        $mode = $mode -bor 0x80                          # ENABLE_EXTENDED_FLAGS
+        if ($mode -band 0x40) { $mode = $mode - 0x40 }   # clear ENABLE_QUICK_EDIT_MODE
+        [void][AllyOptimizer.ConsoleMode]::SetConsoleMode($stdin, $mode)
+    }
+} catch { }
 Set-Location $here
 
 # Files copied from the internet / USB are often "blocked"; unblock ours so they load.
