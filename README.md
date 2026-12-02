@@ -1,0 +1,184 @@
+# AllyOptimizer
+
+One-click cleanup and setup for the **ROG Xbox Ally** and **ROG Xbox Ally X**.
+
+It removes Windows bloat, turns off telemetry and ads, sets an Xbox wallpaper everywhere, installs your game launchers and Chrome, and frees up disk space. Everything the handheld needs (Xbox, Armoury Crate, the Store, AMD drivers) is left alone.
+
+## Quick start (one command)
+
+On the handheld, open **Command Prompt** (or PowerShell), paste this and press Enter:
+
+```bat
+powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/LuscyPierson/AllyOptimizer/main/install.ps1 | iex"
+```
+
+Click **Yes** on the Administrator prompt. It downloads the latest AllyOptimizer from GitHub and starts right away. When Armoury Crate SE opens, install its updates, then press **Enter**. At the end, type **Y** to restart.
+
+To run it on a handheld that isn't a ROG Xbox Ally / Ally X:
+
+```bat
+set ALLY_FORCE=1 && powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/LuscyPierson/AllyOptimizer/main/install.ps1 | iex"
+```
+
+## Quick start (from a folder)
+
+1. Copy the whole folder to the Ally. Keep all the files together.
+2. Double-click **`Run AllyOptimizer.cmd`**.
+3. Click **Yes** on the Administrator (UAC) prompt.
+4. Type **Y** to start.
+5. When Armoury Crate SE opens, install its updates, then press **Enter** in the AllyOptimizer window.
+6. When it finishes, type **Y** to restart.
+
+A System Restore point is created before anything changes.
+
+## What it does
+
+| Step | Details |
+|---|---|
+| Restore point | Creates a System Restore point so you can roll back. |
+| Widgets, Copilot, Recall | Uninstalls them and sets policies so Windows updates don't bring them back. |
+| Bloat apps | Removes Clipchamp, Bing News/Weather, Solitaire, Teams, Mail and Calendar, Outlook, Maps, Tips, Feedback Hub, Phone Link, Photos, Camera, Paint, Notepad, Calculator, Snipping Tool and more, for all users. |
+| OneDrive | Uninstalls OneDrive. Files already in your OneDrive folder stay where they are. |
+| Telemetry and ads | Sets telemetry to the minimum. Turns off the advertising ID, activity history, Start and lock screen ads, tips, suggested apps and Bing results in Start search. |
+| Background apps | Stops Store apps running in the background, which saves battery. |
+| Services and tasks | Disables telemetry, Maps, error reporting, demo mode and other unneeded services and scheduled tasks. |
+| Startup bloat | Stops Edge Startup Boost and Edge running in the background, and removes Teams, OneDrive and Edge auto-start entries. Game launchers are left alone. |
+| Gaming tweaks | Turns on Game Mode, hardware-accelerated GPU scheduling and optimizations for windowed games. Turns off Game Bar background recording. Gives games higher CPU/GPU priority, turns off mouse acceleration, and stops the Sticky Keys pop-ups. Memory Integrity is not changed. |
+| Auto turn-off | On battery, the Ally turns off (hibernates) after 15 minutes idle. Your games and apps are saved and come back when you press power. Nothing changes when it's plugged in. |
+| Storage Sense | Cleans temp files and old Recycle Bin items automatically every month. Downloads is never touched. |
+| Xbox theme | Dark mode, Xbox-green accent on Start, the taskbar and title bars, file extensions shown, and File Explorer opens to This PC. |
+| Xbox full screen experience | Installs the Xbox app and Gaming Services if missing. On other handhelds it also unlocks the full screen experience (marks the device as a handheld and turns on its Windows feature flags with ViVeTool). Then opens **Settings > Gaming > Full screen experience** so you can set Xbox as the home app and turn on starting in it. |
+| Wallpaper | Sets `xboxWallpaper.jpg` as the desktop, lock screen and sign-in background for every user. |
+| Game launchers | Installs **Steam**, the **Epic Games Launcher** and **Battle.net** if they aren't already installed. |
+| Chrome | Installs **Google Chrome** if it's missing and makes it the default browser. |
+| Game runtimes | Installs Visual C++ 2015–2022 (x64 and x86), DirectX and .NET Desktop Runtime 8, which prevents "VCRUNTIME140.dll is missing" errors. |
+| Disk cleanup | Deletes temp files, the Windows Update cache, crash dumps and the DirectX/AMD shader caches, empties the Recycle Bin, and runs DISM component cleanup. |
+| Updates | Installs **every** Windows update: security, cumulative, optional and preview updates, ASUS/AMD drivers, and updates for other Microsoft products. Also updates Defender definitions and Microsoft Store apps (Xbox, Gaming Services), and upgrades apps through winget (Steam, Epic, Battle.net, Chrome). Then opens **Armoury Crate SE** so you can install BIOS, firmware and driver updates from its Update Center. |
+| Monthly updates | Schedules the updates to run automatically on the 1st of every month (see [Monthly updates](#monthly-updates)). |
+| Summary | Shows a summary at the end: device, disk space freed, which apps are installed, the next update run, and whether a restart is needed. |
+
+### Never touched
+
+- Xbox app, Xbox full screen experience, Game Bar, Gaming Services
+- Microsoft Store and App Installer
+- Armoury Crate SE and other ASUS software (controls, buttons, power settings, RGB)
+- AMD drivers and software, audio, Wi-Fi, Bluetooth, touch
+- Sleep and hibernate
+
+## Files
+
+| File | Purpose |
+|---|---|
+| `install.ps1` | The one-command installer: downloads this repo from GitHub and runs `Main.ps1`. |
+| `Run AllyOptimizer.cmd` | Double-click this to run everything. |
+| `Main.ps1` | Asks for Administrator rights, confirms with you, runs every step, then offers a restart. |
+| `AllyOptimizer.ps1` | All the functions that do the work. |
+| `xboxWallpaper.jpg` | The wallpaper. Replace it with any image of the same name to use your own. |
+
+## Running individual steps
+
+Open PowerShell **as Administrator** in this folder:
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass -Force
+. .\AllyOptimizer.ps1
+```
+
+Then run any function. Add `-WhatIf` to see what it would do without changing anything.
+
+| Function | What it does |
+|---|---|
+| `Invoke-AllyOptimize` | Runs every step below, in order. |
+| `Get-AllyDevice` | Shows whether this is an Ally or an Ally X. |
+| `New-AllyRestorePoint` | Creates a restore point. |
+| `Remove-AllyShellExtras` | Uninstalls Widgets, Copilot and Recall. |
+| `Get-AllyBloatApps` | Lists the removable apps that are installed. |
+| `Remove-AllyBloatApps` | Removes the bloat apps. |
+| `Remove-AllyOneDrive` | Uninstalls OneDrive. |
+| `Disable-AllyTelemetry` | Turns off telemetry and tracking. |
+| `Disable-AllySuggestions` | Turns off ads, tips and suggested apps. |
+| `Disable-AllyShellExtras` | Policy-only: hides Widgets, Copilot, Recall and Bing search. |
+| `Disable-AllyBackgroundApps` | Stops Store apps running in the background. |
+| `Disable-AllyServices` | Disables unneeded services. |
+| `Disable-AllyScheduledTasks` | Disables telemetry scheduled tasks. |
+| `Disable-AllyStartupBloat` | Stops Edge, Teams and OneDrive starting at sign-in. |
+| `Set-AllyGamingTweaks` | Applies the gaming performance settings. |
+| `Set-AllyAutoOff` | Turns off after 15 min idle on battery. Use `-Minutes` to change it. |
+| `Enable-AllyStorageSense` | Turns on monthly automatic cleanup. |
+| `Set-AllyAppearance` | Applies dark mode, the Xbox-green accent and File Explorer tweaks. |
+| `Install-AllyRuntimes` | Installs Visual C++, DirectX and .NET runtimes. |
+| `Show-AllySummary` | Shows the end-of-run summary. |
+| `Enable-AllyFullScreenExperience` | Sets up the Xbox full screen experience. |
+| `Set-AllyWallpaper` | Sets the wallpaper everywhere. Use `-Path` for another image, `-NoEnforce` to let users change it. |
+| `Reset-AllyWallpaper` | Unlocks the wallpaper so it can be changed in Settings again. |
+| `Get-AllyLaunchers` | Shows which game launchers are installed. |
+| `Install-AllyLaunchers` | Installs Steam, Epic and Battle.net. |
+| `Install-AllyChrome` | Installs Chrome and makes it the default browser. |
+| `Clear-AllyTempFiles` | Runs the disk cleanup. |
+| `Update-Ally` | Runs every update below. Use `-NoWait` to skip pausing for Armoury Crate. |
+| `Update-AllyWindows` | Installs all Windows updates: optional and preview updates, drivers, and other Microsoft products. |
+| `Enable-AllyMicrosoftUpdate` | Turns on updates for other Microsoft products and "Get the latest updates as soon as they're available". |
+| `Update-AllyDefender` | Updates Defender virus definitions. |
+| `Update-AllyStoreApps` | Updates Microsoft Store apps. |
+| `Update-AllyApps` | Upgrades all apps through winget. |
+| `Update-AllyArmouryCrate` | Opens Armoury Crate SE for ASUS BIOS, firmware and driver updates. |
+| `Register-AllyUpdateSchedule` | Schedules updates monthly. Use `-Day` (1–28) and `-Time` (`HH:mm`) to change when. |
+| `Get-AllyUpdateSchedule` | Shows the monthly tasks and their last and next run. |
+| `Unregister-AllyUpdateSchedule` | Removes the monthly tasks. |
+
+Examples:
+
+```powershell
+Invoke-AllyOptimize -WhatIf            # preview the whole run
+Remove-AllyBloatApps -Extra 'Some.App' # also remove another app
+Set-AllyWallpaper -Path 'D:\halo.jpg'  # use a different wallpaper
+```
+
+## Monthly updates
+
+Running AllyOptimizer creates two tasks in Task Scheduler, under **Task Scheduler Library > AllyOptimizer**:
+
+| Task | When | What it does |
+|---|---|---|
+| Monthly Updates | 1st of the month, 3:00 AM | Runs in the background with no windows. Installs all Windows updates (optional, drivers, other Microsoft products), Defender definitions, Store app updates and winget app upgrades. |
+| Armoury Crate Updates | 1st of the month, 12:00 PM | Opens Armoury Crate SE so you can install ASUS BIOS, firmware and driver updates. |
+
+- If the Ally is asleep or off at those times, each task runs as soon as it's next on and connected to the internet.
+- The device is **never** restarted automatically, so a game is never interrupted. Windows prompts you to restart when an update needs it.
+- The scripts are copied to `C:\ProgramData\AllyOptimizer`, so the schedule keeps working if you delete this folder.
+
+```powershell
+Register-AllyUpdateSchedule -Day 15 -Time 04:00   # change the schedule
+Get-AllyUpdateSchedule                            # check last/next run
+Unregister-AllyUpdateSchedule                     # stop monthly updates
+```
+
+## Log
+
+Every action is logged to:
+
+```
+C:\ProgramData\AllyOptimizer\AllyOptimizer.log
+```
+
+## Things to know
+
+- **Only runs on the Ally.** It stops if the device isn't detected as a ROG Xbox Ally or Ally X. To run it anyway, use `Invoke-AllyOptimize -Force`.
+- **Windows Home.** Some settings (enforcing the wallpaper for all users, and the default browser policy) are officially for Pro and higher editions. They usually work on Home. If one doesn't:
+  - **Chrome:** tap **Set default** on the Settings page the script opens.
+  - **Wallpaper:** set it in Settings > Personalization.
+- **Armoury Crate updates are manual.** ASUS doesn't offer a command-line updater, so the script opens Armoury Crate SE and waits. Go to **Settings > Update Center > Check for updates**, install everything, then press Enter in the AllyOptimizer window. A BIOS update restarts the device, which is why this is the last step.
+- **Auto turn-off timing.** The Ally goes to sleep after 15 idle minutes on battery and then hibernates (fully off). On some devices Windows counts the hibernate timer from when sleep starts, so it can take up to 30 minutes to fully power off. Change the time with `Set-AllyAutoOff -Minutes 10`.
+- **Battle.net** may show a window or finish installing in the background, because Blizzard's installer can't run fully silently.
+- **Shader cache.** Games stutter briefly the first time you launch them after a cleanup, while the cache rebuilds.
+- **Removed apps** like Notepad, Calculator, Paint and Photos can be reinstalled from the Microsoft Store.
+- **Xbox full screen experience home app.** Windows doesn't let a script pick the home app, so the script opens the Settings page for you: set **Home app** to **Xbox** and turn on **Enter full screen experience on startup**. On handhelds other than the Xbox Ally, restart once before the option appears.
+- **Xbox full screen experience background** can't be set by a script. Set it in the Xbox app under Settings > Personalization.
+- **Sign in** to Steam, Epic and Battle.net the first time you open them.
+
+## Undo
+
+- **Everything:** open **Create a restore point** > **System Restore** and pick the "AllyOptimizer - before debloat" point.
+- **Wallpaper lock only:** run `Reset-AllyWallpaper`.
+- **Monthly updates:** run `Unregister-AllyUpdateSchedule`.
+- **An app:** reinstall it from the Microsoft Store.

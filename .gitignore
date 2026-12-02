@@ -1,0 +1,36 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# Windows
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+*.lnk
+
+# Editors
+.vscode/
+.idea/
+*.swp
+*~
+
+# AllyOptimizer output (logs, downloaded installers, generated files)
+*.log
+Downloads/
+DefaultAppAssociations.xml
+wallpaper.jpg
+
+# Downloaded installers
+*.msi
+*.exe
+
+# PowerShell / Pester
+TestResults/
+*.Tests.xml
+testResults.xml
+
+# Claude Code local settings
+.claude/settings.local.json
