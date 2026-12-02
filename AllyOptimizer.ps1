@@ -364,11 +364,34 @@ function Remove-AllyBloatApps {
             }
             # De-provision so new user profiles / feature updates don't bring it back.
             foreach ($pp in $prov) {
+                $done = $false
                 try {
                     Remove-AppxProvisionedPackage -Online -PackageName $pp.PackageName -ErrorAction Stop | Out-Null
-                    Write-AllyLog "De-provisioned: $name" 'OK'
+                    $done = $true
                 } catch {
-                    Write-AllyLog "Failed to de-provision $name - $($_.Exception.Message)" 'Warn'
+                    # Often "The system cannot find the path specified": Windows' copy of the
+                    # package is already gone. Try DISM, then check whether it's still listed.
+                    & dism.exe /Online /Remove-ProvisionedAppxPackage /PackageName:$($pp.PackageName) /Quiet /NoRestart 2>&1 | Out-Null
+                    $done = -not (Get-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue |
+                                  Where-Object { $_.PackageName -eq $pp.PackageName })
+                }
+                if ($done) {
+                    Write-AllyLog "De-provisioned: $name" 'OK'
+                } else {
+                    Write-AllyLog "Could not de-provision $name; blocking it from coming back instead." 'Info'
+                }
+            }
+            # Tell Windows not to reinstall it with updates or for new users. This works even
+            # when de-provisioning fails.
+            $families = @($pkgs | ForEach-Object { $_.PackageFamilyName }) +
+                        @($prov | ForEach-Object { $parts = $_.PackageName -split '_'; "$($parts[0])_$($parts[-1])" }) |
+                        Where-Object { $_ } | Select-Object -Unique
+            foreach ($family in $families) {
+                $key = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Appx\AppxAllUserStore\Deprovisioned\$family"
+                try {
+                    if (-not (Test-Path $key)) { New-Item -Path $key -Force -ErrorAction Stop | Out-Null }
+                } catch {
+                    Write-AllyLog "Could not block $family from coming back - $($_.Exception.Message)" 'Warn'
                 }
             }
         }
