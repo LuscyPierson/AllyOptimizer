@@ -12,9 +12,8 @@ On the handheld, open **Command Prompt** (or PowerShell), paste this and press E
 powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/LuscyPierson/AllyOptimizer/main/install.ps1 | iex"
 ```
 
-1. Click **Yes** on the Administrator prompt. Everything runs on its own, including the Xbox full screen experience setup.
-2. When Armoury Crate SE opens, install its updates, then press **Enter** in the AllyOptimizer window.
-3. When it finishes, type **Y** to restart.
+1. Click **Yes** on the Administrator prompt. That's the only click. Everything runs on its own, including the Xbox full screen experience setup, and the handheld restarts when it's done (press any key during the 60-second countdown to cancel).
+2. After the restart, Armoury Crate SE opens. Go to **Settings > Update Center > Check for updates** to install any ASUS BIOS and firmware updates. This is optional, because Windows Update already installed the ASUS drivers and firmware that ASUS publishes there.
 
 The command always downloads the latest version from this repository, so any change pushed here is used the next time it runs.
 
@@ -32,8 +31,8 @@ set ALLY_FORCE=1 && powershell -NoProfile -ExecutionPolicy Bypass -Command "irm 
 2. Double-click **`Run AllyOptimizer.cmd`**.
 3. Click **Yes** on the Administrator (UAC) prompt.
 4. Type **Y** to start.
-5. When Armoury Crate SE opens, install its updates, then press **Enter** in the AllyOptimizer window.
-6. When it finishes, type **Y** to restart.
+5. When it finishes, type **Y** to restart.
+6. After the restart, Armoury Crate SE opens so you can install ASUS BIOS and firmware updates.
 
 A System Restore point is created before anything changes.
 
@@ -59,7 +58,7 @@ A System Restore point is created before anything changes.
 | Chrome | Installs **Google Chrome** if it's missing and makes it the default browser. |
 | Game runtimes | Installs Visual C++ 2015–2022 (x64 and x86), DirectX and .NET Desktop Runtime 8, which prevents "VCRUNTIME140.dll is missing" errors. |
 | Disk cleanup | Deletes temp files, the Windows Update cache, crash dumps and the DirectX/AMD shader caches, empties the Recycle Bin, and runs DISM component cleanup. |
-| Updates | Installs **every** Windows update: security, cumulative, optional and preview updates, ASUS/AMD drivers, and updates for other Microsoft products. Also updates Defender definitions and Microsoft Store apps (Xbox, Gaming Services), and upgrades apps through winget (Steam, Epic, Battle.net, Chrome). Then opens **Armoury Crate SE** so you can install BIOS, firmware and driver updates from its Update Center. |
+| Updates | Installs **every** Windows update: security, cumulative, optional and preview updates, ASUS/AMD drivers, and updates for other Microsoft products. Also updates Defender definitions and Microsoft Store apps (Xbox, Gaming Services), and upgrades apps through winget (Steam, Epic, Battle.net, Chrome). Then sets **Armoury Crate SE** to open after the restart, so you can install BIOS and firmware updates from its Update Center. |
 | Monthly updates | Schedules the updates to run automatically on the 1st of every month (see [Monthly updates](#monthly-updates)). |
 | Summary | Shows a summary at the end: device, disk space freed, which apps are installed, the next update run, and whether a restart is needed. |
 
@@ -77,7 +76,7 @@ A System Restore point is created before anything changes.
 |---|---|
 | `install.ps1` | The one-command installer: downloads this repo from GitHub and runs `Main.ps1`. |
 | `Run AllyOptimizer.cmd` | Double-click this to run everything. |
-| `Main.ps1` | Asks for Administrator rights, confirms with you, runs every step, then offers a restart. |
+| `Main.ps1` | Asks for Administrator rights, confirms with you, runs every step, then restarts (asks first, or counts down 60 seconds when started by the one-line command). |
 | `AllyOptimizer.ps1` | All the functions that do the work. |
 | `xboxWallpaper.jpg` | The wallpaper. Replace it with any image of the same name to use your own. |
 
@@ -127,7 +126,7 @@ Then run any function. Add `-WhatIf` to see what it would do without changing an
 | `Update-AllyDefender` | Updates Defender virus definitions. |
 | `Update-AllyStoreApps` | Updates Microsoft Store apps. |
 | `Update-AllyApps` | Upgrades all apps through winget. |
-| `Update-AllyArmouryCrate` | Opens Armoury Crate SE for ASUS BIOS, firmware and driver updates. |
+| `Update-AllyArmouryCrate` | Opens Armoury Crate SE for ASUS BIOS, firmware and driver updates. Use `-AtNextSignIn` to open it after the next restart instead. |
 | `Register-AllyUpdateSchedule` | Schedules updates monthly. Use `-Day` (1–28) and `-Time` (`HH:mm`) to change when. |
 | `Get-AllyUpdateSchedule` | Shows the monthly tasks and their last and next run. |
 | `Unregister-AllyUpdateSchedule` | Removes the monthly tasks. |
@@ -150,7 +149,7 @@ Running AllyOptimizer creates two tasks in Task Scheduler, under **Task Schedule
 | Armoury Crate Updates | 1st of the month, 12:00 PM | Opens Armoury Crate SE so you can install ASUS BIOS, firmware and driver updates. |
 
 - If the Ally is asleep or off at those times, each task runs as soon as it's next on and connected to the internet.
-- The device is **never** restarted automatically, so a game is never interrupted. Windows prompts you to restart when an update needs it.
+- The monthly tasks **never** restart the device, so a game is never interrupted. Windows prompts you to restart when an update needs it.
 - The scripts are copied to `C:\ProgramData\AllyOptimizer`, so the schedule keeps working if you delete this folder.
 
 ```powershell
@@ -173,7 +172,7 @@ C:\ProgramData\AllyOptimizer\AllyOptimizer.log
 - **Windows Home.** Some settings (enforcing the wallpaper for all users, and the default browser policy) are officially for Pro and higher editions. They usually work on Home. If one doesn't:
   - **Chrome:** tap **Set default** on the Settings page the script opens.
   - **Wallpaper:** set it in Settings > Personalization.
-- **Armoury Crate updates are manual.** ASUS doesn't offer a command-line updater, so the script opens Armoury Crate SE and waits. Go to **Settings > Update Center > Check for updates**, install everything, then press Enter in the AllyOptimizer window. A BIOS update restarts the device, which is why this is the last step.
+- **Armoury Crate updates need a tap.** ASUS doesn't offer a command-line or silent updater for Armoury Crate SE, and flashing a BIOS unattended risks bricking the device if power is lost. So the run doesn't wait for it: Armoury Crate SE opens after the restart, and you install its updates from **Settings > Update Center > Check for updates** whenever you like. Keep the handheld plugged in for BIOS updates. To have the run open it and wait instead, use `Invoke-AllyOptimize -WaitForArmouryCrate`.
 - **Auto turn-off timing.** The Ally goes to sleep after 15 idle minutes on battery and then hibernates (fully off). On some devices Windows counts the hibernate timer from when sleep starts, so it can take up to 30 minutes to fully power off. Change the time with `Set-AllyAutoOff -Minutes 10`.
 - **Battle.net** may show a window or finish installing in the background, because Blizzard's installer can't run fully silently.
 - **Shader cache.** Games stutter briefly the first time you launch them after a cleanup, while the cache rebuilds.

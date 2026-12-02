@@ -11,8 +11,9 @@
         -> gaming tweaks -> auto turn-off on battery -> Storage Sense -> Xbox theme -> wallpaper
         -> install Steam/Epic/Battle.net -> install Chrome + make default -> game runtimes -> disk cleanup
         -> schedule monthly updates -> Windows Update (incl. optional, drivers, other Microsoft
-        products) -> Defender -> Store app updates -> app upgrades -> Armoury Crate SE updates
-    - Asks to restart when finished.
+        products) -> Defender -> Store app updates -> app upgrades
+        -> Armoury Crate SE set to open after the restart
+    - Restarts when finished (with -Yes: after a 60-second countdown; otherwise asks).
 
 .PARAMETER Yes   Start right away without the "Start now?" question (used by install.ps1).
 .PARAMETER Force Run even if the device isn't detected as a ROG Xbox Ally / Ally X.
@@ -67,7 +68,8 @@ Write-Host '  - set up the Xbox full screen experience'
 Write-Host '  - turn the Ally off after 15 min idle on battery'
 Write-Host '  - install Steam, Epic, Battle.net, Chrome and game runtimes'
 Write-Host '  - clean up disk space and turn on Storage Sense'
-Write-Host '  - run all Windows, driver, Store, app and Armoury Crate updates'
+Write-Host '  - run all Windows, driver, Store and app updates'
+Write-Host '  - open Armoury Crate SE after the restart for ASUS BIOS updates'
 Write-Host '  - schedule updates to run every month'
 Write-Host 'A restore point is made first.'
 Write-Host ''
@@ -82,6 +84,13 @@ $ErrorActionPreference = 'Continue'
 $started = Get-Date
 try {
     . $core
+    if (-not $Force -and -not (Get-AllyDevice).IsAlly) {
+        Write-Host ''
+        Write-Host 'This does not look like a ROG Xbox Ally / Ally X, so nothing was changed.' -ForegroundColor Yellow
+        Write-Host 'To run it anyway, run it again with -Force (or set ALLY_FORCE=1 before the one-line command).' -ForegroundColor Yellow
+        Read-Host 'Press Enter to close'
+        exit 1
+    }
     Invoke-AllyOptimize -Force:$Force
 } catch {
     Write-Host ''
@@ -96,10 +105,33 @@ Write-Host ''
 Write-Host ("Finished in {0:mm\:ss}." -f $elapsed) -ForegroundColor Green
 Write-Host "Log: $env:ProgramData\AllyOptimizer\AllyOptimizer.log"
 Write-Host ''
-$restart = Read-Host 'A restart is needed to finish. Restart now? (Y/N)'
-if ($restart -match '^[Yy]') {
+$restartNow = $false
+if ($Yes) {
+    # One-click mode: restart on its own after a countdown the user can cancel.
+    Write-Host 'Restarting in 60 seconds to finish. Press any key to cancel.' -ForegroundColor Yellow
+    $restartNow = $true
+    try {
+        for ($i = 60; $i -gt 0; $i--) {
+            Write-Host ("`r  {0,2} " -f $i) -NoNewline
+            if ([Console]::KeyAvailable) {
+                [void][Console]::ReadKey($true)
+                $restartNow = $false
+                break
+            }
+            Start-Sleep -Seconds 1
+        }
+    } catch {
+        Start-Sleep -Seconds 60
+    }
+    Write-Host ''
+} else {
+    $restart = Read-Host 'A restart is needed to finish. Restart now? (Y/N)'
+    $restartNow = $restart -match '^[Yy]'
+}
+
+if ($restartNow) {
     Restart-Computer -Force
 } else {
-    Write-Host 'Remember to restart later.' -ForegroundColor Yellow
+    Write-Host 'Restart cancelled. Restart later to finish; Armoury Crate SE opens after the restart.' -ForegroundColor Yellow
     Read-Host 'Press Enter to close'
 }

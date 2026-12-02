@@ -1481,25 +1481,36 @@ function Update-AllyArmouryCrate {
     .SYNOPSIS Opens Armoury Crate SE so you can install ASUS BIOS, firmware and driver updates.
     .DESCRIPTION ASUS doesn't provide a command-line updater for Armoury Crate SE, so this opens
                  the app and waits while you run its Update Center. BIOS updates restart the device.
-    .PARAMETER NoWait Open Armoury Crate SE and continue without waiting.
+    .PARAMETER NoWait       Open Armoury Crate SE and continue without waiting.
+    .PARAMETER AtNextSignIn Don't open it now; open it once at the next sign-in (after a restart).
     #>
     [CmdletBinding(SupportsShouldProcess)]
-    param([switch] $NoWait)
-
-    if (-not $PSCmdlet.ShouldProcess('Armoury Crate SE', 'Open for ASUS updates')) { return }
+    param(
+        [switch] $NoWait,
+        [switch] $AtNextSignIn
+    )
 
     $appId = Get-AllyArmouryCrateAppId
-    if ($appId) {
-        Start-Process "shell:AppsFolder\$appId"
-    } else {
+    $exe = $null
+    if (-not $appId) {
         $exe = Get-ChildItem -Path "$env:ProgramFiles\ASUS", "${env:ProgramFiles(x86)}\ASUS" -Filter 'ArmouryCrate*.exe' -Recurse -ErrorAction SilentlyContinue |
             Select-Object -First 1
         if (-not $exe) {
             Write-AllyLog 'Armoury Crate SE not found. Reinstall it from the ASUS support site for the ROG Xbox Ally.' 'Error'
             return
         }
-        Start-Process $exe.FullName
     }
+
+    if ($AtNextSignIn) {
+        if (-not $PSCmdlet.ShouldProcess('Armoury Crate SE', 'Open once at next sign-in')) { return }
+        $cmd = if ($appId) { "explorer.exe shell:AppsFolder\$appId" } else { "`"$($exe.FullName)`"" }
+        Set-AllyRegistryValue -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce' -Name 'AllyOptimizer Armoury Crate' -Value $cmd -Type String
+        Write-AllyLog 'Armoury Crate SE will open after the restart. Go to Settings > Update Center > Check for updates to install ASUS BIOS and firmware updates.' 'OK'
+        return
+    }
+
+    if (-not $PSCmdlet.ShouldProcess('Armoury Crate SE', 'Open for ASUS updates')) { return }
+    if ($appId) { Start-Process "shell:AppsFolder\$appId" } else { Start-Process $exe.FullName }
 
     Write-AllyLog 'Armoury Crate SE opened. Go to Settings > Update Center > Check for updates, and install everything.' 'Info'
     if (-not $NoWait) {
@@ -1782,12 +1793,15 @@ function Invoke-AllyOptimize {
     <#
     .SYNOPSIS Runs the full debloat for the ROG Xbox Ally / Ally X. Everything runs; nothing is optional.
     .PARAMETER Force Run even if the device isn't detected as an Xbox Ally.
+    .PARAMETER WaitForArmouryCrate Open Armoury Crate SE now and wait for its updates, instead of
+                                   opening it after the restart.
     .EXAMPLE Invoke-AllyOptimize -WhatIf
     .EXAMPLE Invoke-AllyOptimize
     #>
     [CmdletBinding(SupportsShouldProcess)]
     param(
-        [switch] $Force
+        [switch] $Force,
+        [switch] $WaitForArmouryCrate
     )
 
     Assert-AllyAdmin
@@ -1832,7 +1846,11 @@ function Invoke-AllyOptimize {
     Register-AllyUpdateSchedule     # run all updates automatically once a month
     Update-Ally -SkipArmouryCrate
     Show-AllySummary -FreeGBBefore $freeBefore
-    Update-AllyArmouryCrate         # last: ASUS BIOS updates restart the device
+    if ($WaitForArmouryCrate) {
+        Update-AllyArmouryCrate     # last: ASUS BIOS updates restart the device
+    } else {
+        Update-AllyArmouryCrate -AtNextSignIn   # no pause: opens after the restart
+    }
 
     Write-AllyLog "All done. Restart the device to finish applying changes. Log: $script:AllyLogFile" 'OK'
 }
