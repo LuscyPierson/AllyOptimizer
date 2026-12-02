@@ -1431,6 +1431,31 @@ function Reset-AllyWallpaper {
 
 $script:AllyMicrosoftUpdateId = '7971f918-a847-4430-9279-4a52d1efe18d'   # "Microsoft Update" (other MS products)
 
+function Wait-AllyInternet {
+    <#
+    .SYNOPSIS Waits until the internet is reachable (DNS works), up to a time limit.
+    .OUTPUTS $true when online, $false if it gave up.
+    #>
+    param([int] $TimeoutSeconds = 120)
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    $warned = $false
+    while ($true) {
+        foreach ($h in 'github.com', 'www.microsoft.com') {
+            try {
+                [void][Net.Dns]::GetHostAddresses($h)
+                if ($warned) { Write-AllyLog 'Internet is back.' 'OK' }
+                return $true
+            } catch { }
+        }
+        if ((Get-Date) -ge $deadline) {
+            Write-AllyLog "No internet connection after $TimeoutSeconds seconds; downloads in this step will fail. Run AllyOptimizer again once you're online." 'Warn'
+            return $false
+        }
+        if (-not $warned) { Write-AllyLog 'No internet connection - waiting up to 2 minutes for it to come back...' 'Warn'; $warned = $true }
+        Start-Sleep -Seconds 5
+    }
+}
+
 function Get-AllyWinget {
     <# .SYNOPSIS Returns the path to winget.exe, even when running as SYSTEM (scheduled task). #>
     $cmd = Get-Command winget -ErrorAction SilentlyContinue
@@ -1985,16 +2010,16 @@ function Invoke-AllyOptimize {
     Enable-AllyStorageSense
     Set-AllyAppearance
     Set-AllyWallpaper
-    if ($handheld) { Enable-AllyFullScreenExperience }
+    if ($handheld) { [void](Wait-AllyInternet); Enable-AllyFullScreenExperience }
 
-    Install-AllyLaunchers
-    Install-AllyChrome
-    Install-AllyRuntimes
+    [void](Wait-AllyInternet); Install-AllyLaunchers
+    [void](Wait-AllyInternet); Install-AllyChrome
+    [void](Wait-AllyInternet); Install-AllyRuntimes
 
     Clear-AllyTempFiles
 
     Register-AllyUpdateSchedule     # run all updates automatically once a month
-    Update-Ally -SkipArmouryCrate
+    [void](Wait-AllyInternet); Update-Ally -SkipArmouryCrate
     Show-AllySummary -FreeGBBefore $freeBefore
     if (-not $handheld -or -not (Get-AllyArmouryCrateAppId)) {
         Write-AllyLog 'Armoury Crate SE step skipped (not installed or PC mode).' 'Skip'
