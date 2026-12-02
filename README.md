@@ -28,7 +28,7 @@ The same command works on both. It picks the mode on its own:
 | Mode | Used on | Difference |
 |---|---|---|
 | **Handheld** | ROG Xbox Ally / Ally X | Every step. |
-| **PC** | Any other Windows PC | Skips the handheld-only steps (auto turn-off on battery, Xbox full screen experience, Armoury Crate SE) and keeps everyday apps: Notepad, Calculator, Paint, Photos, Snipping Tool, Camera, Sound Recorder, Sticky Notes and Clock. |
+| **PC** | Any other Windows PC | Skips the handheld-only steps (auto turn-off on battery, Armoury Crate SE) and keeps everyday apps: Notepad, Calculator, Paint, Photos, Snipping Tool, Camera, Sound Recorder, Sticky Notes and Clock. |
 
 To choose the mode yourself, put `set ALLY_MODE=PC && ` or `set ALLY_MODE=Handheld && ` in front of the command. For example, on a handheld that isn't an Xbox Ally (Legion Go, MSI Claw, original ROG Ally):
 
@@ -67,7 +67,7 @@ A System Restore point is always made first. If System Protection is off (common
 | Auto turn-off | Handheld only. On battery, the Ally turns off (hibernates) after 15 minutes idle. Your games and apps are saved and come back when you press power. Nothing changes when it's plugged in. |
 | Storage Sense | Cleans temp files and old Recycle Bin items automatically every month. Downloads is never touched. |
 | Xbox theme | Dark mode, Xbox-green accent on Start, the taskbar and title bars, file extensions shown, and File Explorer opens to This PC. |
-| Xbox full screen experience | Handheld only. Installs the Xbox app and Gaming Services if missing. On other handhelds it also unlocks the full screen experience (marks the device as a handheld and turns on its Windows feature flags with ViVeTool). Then opens **Settings > Gaming > Full screen experience** so you can set Xbox as the home app and turn on starting in it. |
+| Xbox full screen experience | Both modes. Installs the Xbox app and Gaming Services if missing. On anything other than an Xbox Ally (other handhelds, desktops, laptops, Intel/AMD or ARM) it also unlocks the full screen experience: marks the device as a handheld and turns on its Windows feature flags with ViVeTool. Then opens **Settings > Gaming** so you can set Xbox as the home app. To leave it out, put `set ALLY_FSE=0 && ` in front of the one-line command. |
 | Wallpaper | Sets `xboxWallpaper.jpg` as the desktop, lock screen and sign-in background for every user. |
 | Game launchers | Installs **Steam**, the **Epic Games Launcher** and **Battle.net** if they aren't already installed. |
 | Chrome | Installs **Google Chrome** if it's missing and makes it the default browser. |
@@ -129,6 +129,7 @@ Then run any function. Add `-WhatIf` to see what it would do without changing an
 | `Install-AllyRuntimes` | Installs Visual C++, DirectX and .NET runtimes. |
 | `Show-AllySummary` | Shows the end-of-run summary. |
 | `Enable-AllyFullScreenExperience` | Sets up the Xbox full screen experience. |
+| `Disable-AllyFullScreenExperience` | Undoes the unlock on a non-Ally device (device type and feature flags). The Xbox app stays. |
 | `Set-AllyWallpaper` | Sets the wallpaper everywhere. Use `-Path` for another image, `-NoEnforce` to let users change it. |
 | `Reset-AllyWallpaper` | Unlocks the wallpaper so it can be changed in Settings again. |
 | `Get-AllyLaunchers` | Shows which game launchers are installed. |
@@ -193,7 +194,7 @@ C:\ProgramData\AllyOptimizer\AllyOptimizer.log
 - **Battle.net** may show a window or finish installing in the background, because Blizzard's installer can't run fully silently.
 - **Shader cache.** Games stutter briefly the first time you launch them after a cleanup, while the cache rebuilds.
 - **Removed apps** like Notepad, Calculator, Paint and Photos can be reinstalled from the Microsoft Store.
-- **Xbox full screen experience home app.** Windows doesn't let a script pick the home app, so the script opens the Settings page for you: set **Home app** to **Xbox** and turn on **Enter full screen experience on startup**. On handhelds other than the Xbox Ally, restart once before the option appears.
+- **Xbox full screen experience home app.** Windows doesn't let a script pick the home app, so the script opens the Settings page for you: set **Home app** to **Xbox** and turn on **Enter full screen experience on startup**. On anything other than the Xbox Ally, restart once before the option appears. Win+F11 opens it any time.
 - **Xbox full screen experience background** can't be set by a script. Set it in the Xbox app under Settings > Personalization.
 - **Sign in** to Steam, Epic and Battle.net the first time you open them.
 
@@ -202,4 +203,5 @@ C:\ProgramData\AllyOptimizer\AllyOptimizer.log
 - **Everything:** open **Create a restore point** > **System Restore** and pick the "AllyOptimizer - before changes" point.
 - **Wallpaper lock only:** run `Reset-AllyWallpaper`.
 - **Monthly updates:** run `Unregister-AllyUpdateSchedule`.
+- **Xbox full screen experience unlock (non-Ally devices):** run `Disable-AllyFullScreenExperience`, then restart.
 - **An app:** reinstall it from the Microsoft Store.

@@ -850,15 +850,36 @@ function Set-AllyAppearance {
 # Windows feature IDs that unlock the Xbox full screen experience on handhelds that don't ship with it.
 $script:AllyFseFeatureIds = @(52580392, 50902630)
 
+function Get-AllyViVeTool {
+    <# .SYNOPSIS Downloads ViVeTool (Intel/AMD or ARM64 build to match this PC) and returns its path. #>
+    $arm = ($env:PROCESSOR_ARCHITECTURE, $env:PROCESSOR_ARCHITEW6432) -contains 'ARM64'
+    $viveDir = Join-Path $script:AllyLogDir $(if ($arm) { 'ViVeTool-ARM64' } else { 'ViVeTool' })
+    $vive = Get-ChildItem -Path $viveDir -Filter 'ViVeTool.exe' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($vive) { return $vive.FullName }
+
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/thebookisclosed/ViVe/releases/latest' -UseBasicParsing -ErrorAction Stop
+    $pattern = if ($arm) { '*Arm64*.zip' } else { '*IntelAmd*.zip' }
+    $asset = $release.assets | Where-Object { $_.name -like $pattern } | Select-Object -First 1
+    if (-not $asset) { throw "ViVeTool download ($pattern) not found in the latest release." }
+    $zip = Join-Path $env:TEMP $asset.name
+    Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zip -UseBasicParsing -ErrorAction Stop
+    Expand-Archive -Path $zip -DestinationPath $viveDir -Force
+    Remove-Item $zip -Force -ErrorAction SilentlyContinue
+    Write-AllyLog "Downloaded ViVeTool ($($asset.name))." 'OK'
+    (Get-ChildItem -Path $viveDir -Filter 'ViVeTool.exe' -Recurse | Select-Object -First 1).FullName
+}
+
 function Enable-AllyFullScreenExperience {
     <#
     .SYNOPSIS Sets up the Xbox full screen experience (FSE): the console-style Xbox home that
-              replaces the desktop on a handheld.
+              replaces the desktop.
     .DESCRIPTION
         - Installs the Xbox app and Gaming Services if they are missing.
         - On the ROG Xbox Ally / Ally X, FSE is built in, so nothing else needs unlocking.
-        - On other handhelds, marks the device as a handheld (DeviceForm = 0x2E) and turns on
-          the FSE feature flags with ViVeTool (downloaded from its GitHub releases).
+        - On any other handheld or PC (Intel, AMD or ARM), marks the device as a handheld
+          (DeviceForm = 0x2E) and turns on the FSE feature flags with ViVeTool (downloaded
+          from its GitHub releases). Undo with Disable-AllyFullScreenExperience.
         - Opens Settings > Gaming > Full screen experience so you can pick Xbox as the home app
           and turn on "Enter full screen experience on startup" (Windows has no setting for this
           that a script can change).
@@ -880,38 +901,34 @@ function Enable-AllyFullScreenExperience {
             Write-AllyLog "$($app.Name) already installed." 'Skip'
             continue
         }
-        if (-not $winget) { Write-AllyLog "$($app.Name) is missing and winget isn't available. Install it from the Microsoft Store." 'Warn'; continue }
-        if ($PSCmdlet.ShouldProcess($app.Name, 'Install from Microsoft Store')) {
-            & $winget install --id $app.StoreId --source msstore --accept-package-agreements --accept-source-agreements --silent 2>&1 | Out-Null
-            if (Get-AppxPackage -AllUsers -Name $app.Appx -ErrorAction SilentlyContinue) {
-                Write-AllyLog "$($app.Name) installed." 'OK'
-            } else {
-                Write-AllyLog "$($app.Name) didn't install. Install it from the Microsoft Store." 'Warn'
-            }
+        if (-not $PSCmdlet.ShouldProcess($app.Name, 'Install from Microsoft Store')) { continue }
+        if ($winget) {
+            & $winget install --id $app.StoreId --source msstore --accept-package-agreements --accept-source-agreements --silent --disable-interactivity 2>&1 | Out-Null
+        }
+        if (Get-AppxPackage -AllUsers -Name $app.Appx -ErrorAction SilentlyContinue) {
+            Write-AllyLog "$($app.Name) installed." 'OK'
+        } else {
+            Write-AllyLog "$($app.Name) didn't install automatically; opening its Microsoft Store page - click Get." 'Warn'
+            Start-Process "ms-windows-store://pdp/?ProductId=$($app.StoreId)" -ErrorAction SilentlyContinue
         }
     }
 
-    # 2. Unlock on handhelds that don't ship with it.
+    # 2. Unlock on devices that don't ship with it.
     if ((Get-AllyDevice).IsAlly) {
         Write-AllyLog 'ROG Xbox Ally detected: the full screen experience is built in.' 'Skip'
     } else {
-        Set-AllyRegistryValue -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\OEM' -Name 'DeviceForm' -Value 0x2E
+        # Remember the original value so Disable-AllyFullScreenExperience can put it back.
+        $oem = 'HKLM:\SYSTEM\CurrentControlSet\Control\OEM'
+        $saved = 'HKLM:\SOFTWARE\AllyOptimizer'
+        if (-not (Get-ItemProperty -Path $saved -Name 'OriginalDeviceForm' -ErrorAction SilentlyContinue)) {
+            $orig = (Get-ItemProperty -Path $oem -Name 'DeviceForm' -ErrorAction SilentlyContinue).DeviceForm
+            Set-AllyRegistryValue -Path $saved -Name 'OriginalDeviceForm' -Value $(if ($null -ne $orig) { "$orig" } else { 'none' }) -Type String
+        }
+        Set-AllyRegistryValue -Path $oem -Name 'DeviceForm' -Value 0x2E
 
         if ($PSCmdlet.ShouldProcess("Feature IDs $($script:AllyFseFeatureIds -join ', ')", 'Enable with ViVeTool')) {
             try {
-                $viveDir = Join-Path $script:AllyLogDir 'ViVeTool'
-                $vive = Join-Path $viveDir 'ViVeTool.exe'
-                if (-not (Test-Path $vive)) {
-                    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-                    $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/thebookisclosed/ViVe/releases/latest' -UseBasicParsing -ErrorAction Stop
-                    $asset = $release.assets | Where-Object { $_.name -like '*IntelAmd*.zip' } | Select-Object -First 1
-                    if (-not $asset) { throw 'ViVeTool download not found in the latest release.' }
-                    $zip = Join-Path $env:TEMP $asset.name
-                    Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zip -UseBasicParsing -ErrorAction Stop
-                    Expand-Archive -Path $zip -DestinationPath $viveDir -Force
-                    Remove-Item $zip -Force -ErrorAction SilentlyContinue
-                    $vive = (Get-ChildItem -Path $viveDir -Filter 'ViVeTool.exe' -Recurse | Select-Object -First 1).FullName
-                }
+                $vive = Get-AllyViVeTool
                 & $vive /enable "/id:$($script:AllyFseFeatureIds -join ',')" 2>&1 | ForEach-Object { Write-AllyLog "ViVeTool: $_" }
                 Write-AllyLog 'Full screen experience feature flags turned on. Restart to see it.' 'OK'
             } catch {
@@ -921,10 +938,43 @@ function Enable-AllyFullScreenExperience {
     }
 
     # 3. Home app choice lives in Settings.
-    Write-AllyLog 'In Settings > Gaming > Full screen experience: set Home app to Xbox and turn on "Enter full screen experience on startup".' 'Info'
+    Write-AllyLog 'After restarting, go to Settings > Gaming > Full screen experience: set Home app to Xbox and turn on "Enter full screen experience on startup". Open it any time with Win+F11.' 'Info'
     if (-not $NoOpenSettings -and $PSCmdlet.ShouldProcess('Settings > Gaming', 'Open')) {
-        Start-Process 'ms-settings:gaming-fullscreenexperience' -ErrorAction SilentlyContinue
-        if (-not $?) { Start-Process 'ms-settings:gaming' -ErrorAction SilentlyContinue }
+        Start-Process 'ms-settings:gaming' -ErrorAction SilentlyContinue
+    }
+}
+
+function Disable-AllyFullScreenExperience {
+    <#
+    .SYNOPSIS Undoes the full screen experience unlock on a non-Ally device: puts DeviceForm back
+              and turns the feature flags off. The Xbox app is left installed.
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    param()
+
+    Assert-AllyAdmin
+    if ((Get-AllyDevice).IsAlly) { Write-AllyLog 'ROG Xbox Ally: the full screen experience is built in; nothing to undo.' 'Skip'; return }
+
+    $oem = 'HKLM:\SYSTEM\CurrentControlSet\Control\OEM'
+    $saved = 'HKLM:\SOFTWARE\AllyOptimizer'
+    $orig = (Get-ItemProperty -Path $saved -Name 'OriginalDeviceForm' -ErrorAction SilentlyContinue).OriginalDeviceForm
+    if ($PSCmdlet.ShouldProcess("$oem\DeviceForm", 'Restore')) {
+        if ($orig -and $orig -ne 'none') {
+            Set-AllyRegistryValue -Path $oem -Name 'DeviceForm' -Value ([int]$orig)
+        } else {
+            Remove-ItemProperty -Path $oem -Name 'DeviceForm' -ErrorAction SilentlyContinue
+            Write-AllyLog 'Removed DeviceForm (device type is back to normal).' 'OK'
+        }
+        Remove-ItemProperty -Path $saved -Name 'OriginalDeviceForm' -ErrorAction SilentlyContinue
+    }
+    if ($PSCmdlet.ShouldProcess("Feature IDs $($script:AllyFseFeatureIds -join ', ')", 'Reset with ViVeTool')) {
+        try {
+            $vive = Get-AllyViVeTool
+            & $vive /reset "/id:$($script:AllyFseFeatureIds -join ',')" 2>&1 | ForEach-Object { Write-AllyLog "ViVeTool: $_" }
+            Write-AllyLog 'Full screen experience feature flags reset. Restart to finish.' 'OK'
+        } catch {
+            Write-AllyLog "Couldn't reset the feature flags - $($_.Exception.Message)" 'Error'
+        }
     }
 }
 
@@ -1976,10 +2026,11 @@ function Invoke-AllyOptimize {
     <#
     .SYNOPSIS Runs the full debloat for the ROG Xbox Ally / Ally X. Everything runs; nothing is optional.
     .PARAMETER Mode   Auto (default): Handheld on a ROG Xbox Ally / Ally X, PC on anything else.
-                      Handheld: everything, including auto turn-off on battery, the Xbox full screen
-                                experience and Armoury Crate SE.
+                      Handheld: everything, including auto turn-off on battery and Armoury Crate SE.
                       PC: a regular desktop or laptop. Skips the handheld-only steps and keeps
                           Notepad, Calculator, Paint, Photos, Snipping Tool and other everyday apps.
+                      The Xbox full screen experience is set up in both modes.
+    .PARAMETER NoFullScreenExperience Don't set up the Xbox full screen experience.
     .PARAMETER Force  Same as -Mode Handheld (for handhelds that aren't detected as an Xbox Ally).
     .PARAMETER WaitForArmouryCrate Open Armoury Crate SE now and wait for its updates, instead of
                                    opening it after the restart.
@@ -1991,7 +2042,8 @@ function Invoke-AllyOptimize {
     param(
         [ValidateSet('Auto', 'Handheld', 'PC')] [string] $Mode = 'Auto',
         [switch] $Force,
-        [switch] $WaitForArmouryCrate
+        [switch] $WaitForArmouryCrate,
+        [switch] $NoFullScreenExperience
     )
 
     Assert-AllyAdmin
@@ -2023,7 +2075,11 @@ function Invoke-AllyOptimize {
     Enable-AllyStorageSense
     Set-AllyAppearance
     Set-AllyWallpaper
-    if ($handheld) { [void](Wait-AllyInternet); Enable-AllyFullScreenExperience }
+    if ($NoFullScreenExperience) {
+        Write-AllyLog 'Xbox full screen experience skipped (-NoFullScreenExperience).' 'Skip'
+    } else {
+        [void](Wait-AllyInternet); Enable-AllyFullScreenExperience
+    }
 
     [void](Wait-AllyInternet); Install-AllyLaunchers
     [void](Wait-AllyInternet); Install-AllyChrome

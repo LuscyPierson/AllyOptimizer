@@ -20,9 +20,11 @@
                  Handheld: every step. PC: skips the handheld-only steps (auto turn-off on battery,
                  Xbox full screen experience, Armoury Crate) and keeps everyday apps like Notepad.
 .PARAMETER Force Same as -Mode Handheld, for handhelds that aren't detected as an Xbox Ally.
+.PARAMETER NoFullScreenExperience Don't set up the Xbox full screen experience.
 #>
 param(
     [switch] $Yes,
+    [switch] $NoFullScreenExperience,
     [ValidateSet('Auto', 'Handheld', 'PC')] [string] $Mode = 'Auto',
     [switch] $Force
 )
@@ -37,6 +39,7 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
     $relaunch = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$($MyInvocation.MyCommand.Path)`"")
     if ($Yes)   { $relaunch += '-Yes' }
     if ($Force) { $relaunch += '-Force' }
+    if ($NoFullScreenExperience) { $relaunch += '-NoFullScreenExperience' }
     $relaunch += @('-Mode', $Mode)
     try {
         Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $relaunch
@@ -86,7 +89,7 @@ Write-Host 'This will:'
 Write-Host '  - remove bloatware, Widgets, Copilot, Recall and OneDrive'
 Write-Host '  - turn off telemetry, ads and startup/background bloat'
 Write-Host '  - apply gaming tweaks, Xbox dark theme and wallpaper'
-Write-Host '  - set up the Xbox full screen experience (handheld only)'
+Write-Host '  - set up the Xbox full screen experience'
 Write-Host '  - turn the Ally off after 15 min idle on battery (handheld only)'
 Write-Host '  - install Steam, Epic, Battle.net, Chrome and game runtimes'
 Write-Host '  - clean up disk space and turn on Storage Sense'
@@ -109,7 +112,7 @@ try {
     $device = Get-AllyDevice
     $resolved = if ($Force -and $Mode -eq 'Auto') { 'Handheld' } elseif ($Mode -ne 'Auto') { $Mode } elseif ($device.IsAlly) { 'Handheld' } else { 'PC' }
     Write-Host "Mode: $resolved ($($device.Manufacturer) $($device.Model))" -ForegroundColor Cyan
-    Invoke-AllyOptimize -Mode $resolved
+    Invoke-AllyOptimize -Mode $resolved -NoFullScreenExperience:$NoFullScreenExperience
 } catch {
     Write-Host ''
     Write-Host "AllyOptimizer stopped with an error: $($_.Exception.Message)" -ForegroundColor Red
