@@ -1884,10 +1884,17 @@ function Clear-AllyTempFiles {
         Stop-Service wuauserv -Force -ErrorAction SilentlyContinue
     }
 
+    # Never delete AllyOptimizer's own files or the folder this window is running from.
+    $keep = @($PSScriptRoot, (Get-Location).ProviderPath) | Where-Object { $_ }
     foreach ($p in $paths) {
         if (-not (Test-Path $p)) { continue }
         if ($PSCmdlet.ShouldProcess($p, 'Delete contents')) {
             Get-ChildItem -Path $p -Force -ErrorAction SilentlyContinue |
+                Where-Object {
+                    $item = $_.FullName.TrimEnd('\') + '\'
+                    $_.Name -notlike 'AllyOptimizer*' -and
+                    -not ($keep | Where-Object { ($_.TrimEnd('\') + '\').StartsWith($item, [StringComparison]::OrdinalIgnoreCase) })
+                } |
                 Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
             Write-AllyLog "Cleared: $p" 'OK'
         }
@@ -1907,8 +1914,15 @@ function Clear-AllyTempFiles {
 
     if ($PSCmdlet.ShouldProcess('WinSxS component store', 'DISM StartComponentCleanup')) {
         Write-AllyLog 'Running DISM component cleanup (this can take a while)...'
-        & dism.exe /Online /Cleanup-Image /StartComponentCleanup /NoRestart | Out-Null
-        Write-AllyLog 'DISM component cleanup finished.' 'OK'
+        Push-Location $env:SystemRoot
+        try {
+            & dism.exe /Online /Cleanup-Image /StartComponentCleanup /NoRestart | Out-Null
+            Write-AllyLog 'DISM component cleanup finished.' 'OK'
+        } catch {
+            Write-AllyLog "DISM component cleanup didn't run - $($_.Exception.Message)" 'Warn'
+        } finally {
+            Pop-Location
+        }
     }
 
     $after = (Get-PSDrive -Name $env:SystemDrive.TrimEnd(':')).Free

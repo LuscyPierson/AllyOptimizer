@@ -22,8 +22,9 @@ $branch = 'main'
 
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$dest = Join-Path $env:TEMP 'AllyOptimizer'
-$zip  = Join-Path $env:TEMP 'AllyOptimizer.zip'
+# Not in %TEMP%: AllyOptimizer's disk cleanup empties %TEMP% while it runs.
+$dest = Join-Path $env:LOCALAPPDATA 'AllyOptimizer'
+$zip  = Join-Path $env:LOCALAPPDATA 'AllyOptimizer.zip'
 
 Write-Host "Downloading AllyOptimizer from github.com/$repo ..." -ForegroundColor Cyan
 Invoke-WebRequest -Uri "https://github.com/$repo/archive/refs/heads/$branch.zip" -OutFile $zip -UseBasicParsing
