@@ -58,11 +58,11 @@ try {
 [DllImport("kernel32.dll")] public static extern bool SetConsoleMode(IntPtr hConsoleHandle, uint dwMode);
 '@ -ErrorAction Stop
     $stdin = [AllyOptimizer.ConsoleMode]::GetStdHandle(-10)
-    [uint32] $mode = 0
-    if ([AllyOptimizer.ConsoleMode]::GetConsoleMode($stdin, [ref] $mode)) {
-        $mode = $mode -bor 0x80                          # ENABLE_EXTENDED_FLAGS
-        if ($mode -band 0x40) { $mode = $mode - 0x40 }   # clear ENABLE_QUICK_EDIT_MODE
-        [void][AllyOptimizer.ConsoleMode]::SetConsoleMode($stdin, $mode)
+    [uint32] $consoleMode = 0
+    if ([AllyOptimizer.ConsoleMode]::GetConsoleMode($stdin, [ref] $consoleMode)) {
+        $consoleMode = $consoleMode -bor 0x80                          # ENABLE_EXTENDED_FLAGS
+        if ($consoleMode -band 0x40) { $consoleMode = $consoleMode - 0x40 }   # clear ENABLE_QUICK_EDIT_MODE
+        [void][AllyOptimizer.ConsoleMode]::SetConsoleMode($stdin, $consoleMode)
     }
 } catch { }
 Set-Location $here
