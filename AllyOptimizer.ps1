@@ -211,8 +211,8 @@ function Set-AllyRegistryValue {
     )
     if ($PSCmdlet.ShouldProcess("$Path\$Name", "Set to $Value")) {
         try {
-            if (-not (Test-Path $Path)) { New-Item -Path $Path -Force | Out-Null }
-            New-ItemProperty -Path $Path -Name $Name -Value $Value -PropertyType $Type -Force | Out-Null
+            if (-not (Test-Path $Path)) { New-Item -Path $Path -Force -ErrorAction Stop | Out-Null }
+            New-ItemProperty -Path $Path -Name $Name -Value $Value -PropertyType $Type -Force -ErrorAction Stop | Out-Null
             Write-AllyLog "Registry: $Path\$Name = $Value" 'OK'
         } catch {
             Write-AllyLog "Registry: failed to set $Path\$Name - $($_.Exception.Message)" 'Error'
@@ -634,7 +634,15 @@ function Remove-AllyShellExtras {
     Set-AllyRegistryValue -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI' -Name 'AllowRecallEnablement' -Value 0
     Set-AllyRegistryValue -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsAI' -Name 'DisableClickToDo' -Value 1
     Set-AllyRegistryValue -Path 'HKCU:\Software\Policies\Microsoft\Windows\WindowsAI' -Name 'DisableClickToDo' -Value 1
-    Set-AllyRegistryValue -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'TaskbarDa' -Value 0  # Widgets button
+    # Widgets taskbar button. Newer Windows 11 builds protect this value from scripts; the
+    # AllowNewsAndInterests policy above hides the button anyway, so a refusal is fine.
+    try {
+        New-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'TaskbarDa' `
+            -Value 0 -PropertyType DWord -Force -ErrorAction Stop | Out-Null
+        Write-AllyLog 'Widgets taskbar button hidden.' 'OK'
+    } catch {
+        Write-AllyLog 'Windows protects the Widgets button setting; the Widgets policy hides it instead.' 'Skip'
+    }
     Set-AllyRegistryValue -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' -Name 'HubsSidebarEnabled' -Value 0               # Copilot sidebar in Edge
 }
 
