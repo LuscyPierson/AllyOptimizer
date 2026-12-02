@@ -16,10 +16,14 @@
     - Restarts when finished (with -Yes: after a 60-second countdown; otherwise asks).
 
 .PARAMETER Yes   Start right away without the "Start now?" question (used by install.ps1).
-.PARAMETER Force Run even if the device isn't detected as a ROG Xbox Ally / Ally X.
+.PARAMETER Mode  Auto (default): Handheld on a ROG Xbox Ally / Ally X, PC on anything else.
+                 Handheld: every step. PC: skips the handheld-only steps (auto turn-off on battery,
+                 Xbox full screen experience, Armoury Crate) and keeps everyday apps like Notepad.
+.PARAMETER Force Same as -Mode Handheld, for handhelds that aren't detected as an Xbox Ally.
 #>
 param(
     [switch] $Yes,
+    [ValidateSet('Auto', 'Handheld', 'PC')] [string] $Mode = 'Auto',
     [switch] $Force
 )
 
@@ -33,6 +37,7 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
     $relaunch = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$($MyInvocation.MyCommand.Path)`"")
     if ($Yes)   { $relaunch += '-Yes' }
     if ($Force) { $relaunch += '-Force' }
+    $relaunch += @('-Mode', $Mode)
     try {
         Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $relaunch
     } catch {
@@ -57,21 +62,21 @@ if (-not (Test-Path $core)) {
 
 Write-Host ''
 Write-Host '==============================================' -ForegroundColor Green
-Write-Host '   AllyOptimizer - ROG Xbox Ally / Ally X'      -ForegroundColor Green
+Write-Host '   AllyOptimizer - ROG Xbox Ally / Ally X / PC' -ForegroundColor Green
 Write-Host '==============================================' -ForegroundColor Green
 Write-Host ''
 Write-Host 'This will:'
 Write-Host '  - remove bloatware, Widgets, Copilot, Recall and OneDrive'
 Write-Host '  - turn off telemetry, ads and startup/background bloat'
 Write-Host '  - apply gaming tweaks, Xbox dark theme and wallpaper'
-Write-Host '  - set up the Xbox full screen experience'
-Write-Host '  - turn the Ally off after 15 min idle on battery'
+Write-Host '  - set up the Xbox full screen experience (handheld only)'
+Write-Host '  - turn the Ally off after 15 min idle on battery (handheld only)'
 Write-Host '  - install Steam, Epic, Battle.net, Chrome and game runtimes'
 Write-Host '  - clean up disk space and turn on Storage Sense'
 Write-Host '  - run all Windows, driver, Store and app updates'
-Write-Host '  - open Armoury Crate SE after the restart for ASUS BIOS updates'
+Write-Host '  - open Armoury Crate SE after the restart for ASUS BIOS updates (handheld only)'
 Write-Host '  - schedule updates to run every month'
-Write-Host 'A restore point is made first.'
+Write-Host 'A restore point is made first. If it cannot be made, nothing is changed.'
 Write-Host ''
 $answer = if ($Yes) { 'Y' } else { Read-Host 'Start now? (Y/N)' }
 if ($answer -notmatch '^[Yy]') {
@@ -84,14 +89,10 @@ $ErrorActionPreference = 'Continue'
 $started = Get-Date
 try {
     . $core
-    if (-not $Force -and -not (Get-AllyDevice).IsAlly) {
-        Write-Host ''
-        Write-Host 'This does not look like a ROG Xbox Ally / Ally X, so nothing was changed.' -ForegroundColor Yellow
-        Write-Host 'To run it anyway, run it again with -Force (or set ALLY_FORCE=1 before the one-line command).' -ForegroundColor Yellow
-        Read-Host 'Press Enter to close'
-        exit 1
-    }
-    Invoke-AllyOptimize -Force:$Force
+    $device = Get-AllyDevice
+    $resolved = if ($Force -and $Mode -eq 'Auto') { 'Handheld' } elseif ($Mode -ne 'Auto') { $Mode } elseif ($device.IsAlly) { 'Handheld' } else { 'PC' }
+    Write-Host "Mode: $resolved ($($device.Manufacturer) $($device.Model))" -ForegroundColor Cyan
+    Invoke-AllyOptimize -Mode $resolved
 } catch {
     Write-Host ''
     Write-Host "AllyOptimizer stopped with an error: $($_.Exception.Message)" -ForegroundColor Red
@@ -132,6 +133,6 @@ if ($Yes) {
 if ($restartNow) {
     Restart-Computer -Force
 } else {
-    Write-Host 'Restart cancelled. Restart later to finish; Armoury Crate SE opens after the restart.' -ForegroundColor Yellow
+    Write-Host 'Restart cancelled. Restart later to finish.' -ForegroundColor Yellow
     Read-Host 'Press Enter to close'
 }

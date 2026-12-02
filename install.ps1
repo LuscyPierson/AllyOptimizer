@@ -10,9 +10,10 @@
     It downloads the repository, then starts Main.ps1 as Administrator (accept the UAC prompt)
     and runs every step right away, including the Xbox full screen experience setup.
 
-    To run on a handheld that isn't a ROG Xbox Ally / Ally X, set ALLY_FORCE=1 first:
+    It picks the mode on its own: Handheld on a ROG Xbox Ally / Ally X, PC on anything else.
+    To choose, set ALLY_MODE first (PC or Handheld), for example on another handheld:
 
-        set ALLY_FORCE=1 && powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/LuscyPierson/AllyOptimizer/main/install.ps1 | iex"
+        set ALLY_MODE=Handheld && powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/LuscyPierson/AllyOptimizer/main/install.ps1 | iex"
 #>
 
 $ErrorActionPreference = 'Stop'
@@ -36,7 +37,9 @@ if (-not $main) { throw 'Main.ps1 was not found in the download.' }
 Get-ChildItem -Path $main.DirectoryName -File | Unblock-File -ErrorAction SilentlyContinue
 
 $runArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$($main.FullName)`"", '-Yes')
-if ($env:ALLY_FORCE -match '^(1|true|yes)') { $runArgs += '-Force' }
+$mode = "$env:ALLY_MODE".Trim()
+if ($mode -match '^(pc|handheld)$') { $runArgs += @('-Mode', $mode) }
+elseif ($env:ALLY_FORCE -match '^(1|true|yes)') { $runArgs += '-Force' }
 
 Write-Host 'Starting AllyOptimizer. Click Yes on the Administrator prompt.' -ForegroundColor Green
 Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList $runArgs

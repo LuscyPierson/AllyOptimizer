@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    AllyOptimizer - debloat functions for the ROG Xbox Ally and ROG Xbox Ally X.
+    AllyOptimizer - debloat functions for the ROG Xbox Ally and ROG Xbox Ally X, and regular PCs (-Mode PC).
 
 .DESCRIPTION
     A sheet of PowerShell functions that removes or disables things a Windows 11
@@ -78,6 +78,19 @@ $script:AllyBloatApps = @(
     'Microsoft.Paint'
     'Microsoft.WindowsCalculator'
     'Microsoft.WindowsNotepad'
+)
+
+# Everyday tools kept on a regular PC (PC mode). On a handheld they are removed.
+$script:AllyPcKeepApps = @(
+    'Microsoft.WindowsNotepad'
+    'Microsoft.WindowsCalculator'
+    'Microsoft.Paint'
+    'Microsoft.Windows.Photos'
+    'Microsoft.ScreenSketch'                  # Snipping Tool
+    'Microsoft.WindowsCamera'
+    'Microsoft.WindowsSoundRecorder'
+    'Microsoft.MicrosoftStickyNotes'
+    'Microsoft.WindowsAlarms'                 # Clock
 )
 
 # Widgets, Copilot and AI components - fully uninstalled by Remove-AllyShellExtras.
@@ -235,23 +248,51 @@ function Get-AllyDevice {
 # ---------------------------------------------------------------------------
 
 function New-AllyRestorePoint {
-    <# .SYNOPSIS Creates a System Restore point before changes are made. #>
+    <#
+    .SYNOPSIS Creates a System Restore point before changes are made, and checks it exists.
+    .DESCRIPTION Turns on System Protection for the system drive if it's off (common on desktop PCs),
+                 gives it disk space, lifts Windows' one-per-24-hours limit, creates the restore
+                 point, then confirms it's in the list. Retries once if it isn't.
+    .OUTPUTS $true if a restore point exists, $false if it couldn't be created.
+    #>
     [CmdletBinding(SupportsShouldProcess)]
-    param([string] $Description = 'AllyOptimizer - before debloat')
+    param([string] $Description = 'AllyOptimizer - before changes')
 
     Assert-AllyAdmin
-    if (-not $PSCmdlet.ShouldProcess('System', "Create restore point '$Description'")) { return }
+    if (-not $PSCmdlet.ShouldProcess('System', "Create restore point '$Description'")) { return $true }
 
+    $drive = "$env:SystemDrive\"
+    $started = (Get-Date).AddMinutes(-1)
     try {
-        Enable-ComputerRestore -Drive "$env:SystemDrive\" -ErrorAction Stop
-        # Windows only allows one restore point per 24h by default; lift that for this call.
+        Enable-ComputerRestore -Drive $drive -ErrorAction Stop
+        # Make sure restore points have room (System Protection can be on with 0 bytes allowed).
+        & vssadmin.exe resize shadowstorage /for=$env:SystemDrive /on=$env:SystemDrive /maxsize=5% 2>&1 | Out-Null
+        # Windows only allows one restore point per 24h by default; lift that.
         $key = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore'
         Set-ItemProperty -Path $key -Name 'SystemRestorePointCreationFrequency' -Value 0 -Type DWord -ErrorAction SilentlyContinue
-        Checkpoint-Computer -Description $Description -RestorePointType 'MODIFY_SETTINGS' -ErrorAction Stop
-        Write-AllyLog "Restore point created: $Description" 'OK'
     } catch {
-        Write-AllyLog "Could not create restore point - $($_.Exception.Message)" 'Warn'
+        Write-AllyLog "Could not turn on System Protection for $drive - $($_.Exception.Message)" 'Warn'
     }
+
+    foreach ($attempt in 1, 2) {
+        try {
+            Checkpoint-Computer -Description $Description -RestorePointType 'MODIFY_SETTINGS' -ErrorAction Stop
+        } catch {
+            Write-AllyLog "Restore point attempt $attempt failed - $($_.Exception.Message)" 'Warn'
+        }
+        $made = Get-ComputerRestorePoint -ErrorAction SilentlyContinue |
+            Where-Object { $_.Description -eq $Description -and $_.ConvertToDateTime($_.CreationTime) -ge $started }
+        if ($made) {
+            Write-AllyLog "Restore point created: $Description" 'OK'
+            return $true
+        }
+        if ($attempt -eq 1) {
+            Start-Service -Name 'VSS' -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 5
+        }
+    }
+    Write-AllyLog 'Could not create a restore point.' 'Error'
+    return $false
 }
 
 # ---------------------------------------------------------------------------
@@ -276,11 +317,13 @@ function Remove-AllyBloatApps {
     .SYNOPSIS Removes preinstalled consumer apps for all users and stops them reinstalling.
     .PARAMETER Extra Additional package names to remove.
     .PARAMETER Only Remove only these package names instead of the built-in list.
+    .PARAMETER Keep Package names to leave installed (PC mode keeps Notepad, Calculator, Paint and other everyday tools).
     #>
     [CmdletBinding(SupportsShouldProcess)]
     param(
         [string[]] $Extra,
-        [string[]] $Only
+        [string[]] $Only,
+        [string[]] $Keep
     )
 
     Assert-AllyAdmin
@@ -290,7 +333,7 @@ function Remove-AllyBloatApps {
         $targets = @($script:AllyBloatApps)
         if ($Extra) { $targets += $Extra }
     }
-    $targets = $targets | Select-Object -Unique
+    $targets = $targets | Select-Object -Unique | Where-Object { $_ -notin $Keep }
 
     Write-AllyLog "Removing $($targets.Count) app(s)..."
     $installed    = Get-AppxPackage -AllUsers -ErrorAction SilentlyContinue
@@ -929,7 +972,7 @@ function Show-AllySummary {
     $next = (Get-AllyUpdateSchedule | Where-Object Task -eq 'Monthly Updates').NextRun
 
     $rows = [ordered]@{
-        'Device'          = "$($device.Variant) ($($device.RamGB) GB RAM)"
+        'Device'          = "$(if ($device.IsAlly) { $device.Variant } else { "$($device.Manufacturer) $($device.Model)".Trim() }) ($($device.RamGB) GB RAM)"
         'Free space'      = if ($FreeGBBefore) { "$freeNow GB (was $FreeGBBefore GB)" } else { "$freeNow GB" }
     }
     foreach ($l in $script:AllyLaunchers + $script:AllyChrome) {
@@ -1666,7 +1709,7 @@ Update-Ally -Unattended
     # 2. Armoury Crate SE for the signed-in user, a few hours later.
     $appId = Get-AllyArmouryCrateAppId
     if (-not $appId) {
-        Write-AllyLog 'Armoury Crate SE not found; skipping its monthly reminder task.' 'Warn'
+        Write-AllyLog 'Armoury Crate SE not found; skipping its monthly reminder task.' $(if ((Get-AllyDevice).IsAlly) { 'Warn' } else { 'Skip' })
         return
     }
     $acTime = '{0:HH:mm}' -f ([datetime]::ParseExact($Time, 'HH:mm', $null).AddHours(9))
@@ -1792,14 +1835,21 @@ function Clear-AllyTempFiles {
 function Invoke-AllyOptimize {
     <#
     .SYNOPSIS Runs the full debloat for the ROG Xbox Ally / Ally X. Everything runs; nothing is optional.
-    .PARAMETER Force Run even if the device isn't detected as an Xbox Ally.
+    .PARAMETER Mode   Auto (default): Handheld on a ROG Xbox Ally / Ally X, PC on anything else.
+                      Handheld: everything, including auto turn-off on battery, the Xbox full screen
+                                experience and Armoury Crate SE.
+                      PC: a regular desktop or laptop. Skips the handheld-only steps and keeps
+                          Notepad, Calculator, Paint, Photos, Snipping Tool and other everyday apps.
+    .PARAMETER Force  Same as -Mode Handheld (for handhelds that aren't detected as an Xbox Ally).
     .PARAMETER WaitForArmouryCrate Open Armoury Crate SE now and wait for its updates, instead of
                                    opening it after the restart.
     .EXAMPLE Invoke-AllyOptimize -WhatIf
     .EXAMPLE Invoke-AllyOptimize
+    .EXAMPLE Invoke-AllyOptimize -Mode PC
     #>
     [CmdletBinding(SupportsShouldProcess)]
     param(
+        [ValidateSet('Auto', 'Handheld', 'PC')] [string] $Mode = 'Auto',
         [switch] $Force,
         [switch] $WaitForArmouryCrate
     )
@@ -1807,20 +1857,18 @@ function Invoke-AllyOptimize {
     Assert-AllyAdmin
 
     $device = Get-AllyDevice
-    Write-AllyLog "Device: $($device.Manufacturer) $($device.Model) -> $($device.Variant) ($($device.RamGB) GB RAM)"
-    if (-not $device.IsAlly) {
-        if (-not $Force) {
-            Write-AllyLog 'This does not look like a ROG Xbox Ally / Ally X. Re-run with -Force to continue anyway.' 'Warn'
-            return
-        }
-        Write-AllyLog 'Device not recognised, continuing because -Force was given.' 'Warn'
-    }
+    if ($Force -and $Mode -eq 'Auto') { $Mode = 'Handheld' }
+    if ($Mode -eq 'Auto') { $Mode = if ($device.IsAlly) { 'Handheld' } else { 'PC' } }
+    $handheld = $Mode -eq 'Handheld'
+    Write-AllyLog "Device: $($device.Manufacturer) $($device.Model) -> $($device.Variant) ($($device.RamGB) GB RAM). Mode: $Mode"
 
     $freeBefore = [math]::Round((Get-PSDrive -Name $env:SystemDrive.TrimEnd(':')).Free / 1GB, 1)
-    New-AllyRestorePoint
+    if (-not (New-AllyRestorePoint)) {
+        throw 'No restore point could be made, so nothing was changed. Turn on System Protection in "Create a restore point" (Control Panel) and run AllyOptimizer again.'
+    }
 
     Remove-AllyShellExtras          # uninstalls Widgets, Copilot, Recall (+ policies)
-    Remove-AllyBloatApps
+    if ($handheld) { Remove-AllyBloatApps } else { Remove-AllyBloatApps -Keep $script:AllyPcKeepApps }
     Remove-AllyOneDrive
 
     Disable-AllyTelemetry
@@ -1831,11 +1879,11 @@ function Invoke-AllyOptimize {
     Disable-AllyStartupBloat
 
     Set-AllyGamingTweaks
-    Set-AllyAutoOff                 # on battery: turn off after 15 min idle
+    if ($handheld) { Set-AllyAutoOff }   # on battery: turn off after 15 min idle
     Enable-AllyStorageSense
     Set-AllyAppearance
     Set-AllyWallpaper
-    Enable-AllyFullScreenExperience
+    if ($handheld) { Enable-AllyFullScreenExperience }
 
     Install-AllyLaunchers
     Install-AllyChrome
@@ -1846,7 +1894,9 @@ function Invoke-AllyOptimize {
     Register-AllyUpdateSchedule     # run all updates automatically once a month
     Update-Ally -SkipArmouryCrate
     Show-AllySummary -FreeGBBefore $freeBefore
-    if ($WaitForArmouryCrate) {
+    if (-not $handheld -or -not (Get-AllyArmouryCrateAppId)) {
+        Write-AllyLog 'Armoury Crate SE step skipped (not installed or PC mode).' 'Skip'
+    } elseif ($WaitForArmouryCrate) {
         Update-AllyArmouryCrate     # last: ASUS BIOS updates restart the device
     } else {
         Update-AllyArmouryCrate -AtNextSignIn   # no pause: opens after the restart

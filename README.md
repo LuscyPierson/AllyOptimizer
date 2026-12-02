@@ -1,12 +1,12 @@
 # AllyOptimizer
 
-One-command cleanup and setup for the **ROG Xbox Ally** and **ROG Xbox Ally X**.
+One-command cleanup and setup for the **ROG Xbox Ally** and **ROG Xbox Ally X**, and for **regular Windows PCs**.
 
 It removes Windows bloat, turns off telemetry and ads, sets an Xbox wallpaper everywhere, installs your game launchers and Chrome, and frees up disk space. Everything the handheld needs (Xbox, Armoury Crate, the Store, AMD drivers) is left alone.
 
 ## Quick start (one command)
 
-On the handheld, open **Command Prompt** (or PowerShell), paste this and press Enter:
+On the handheld or PC, open **Command Prompt** (or PowerShell), paste this and press Enter:
 
 ```bat
 powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/LuscyPierson/AllyOptimizer/main/install.ps1 | iex"
@@ -17,42 +17,55 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubus
 
 The command always downloads the latest version from this repository, so any change pushed here is used the next time it runs.
 
-If something goes wrong, the log is at `C:\ProgramData\AllyOptimizer\AllyOptimizer.log` on the handheld.
+If something goes wrong, the log is at `C:\ProgramData\AllyOptimizer\AllyOptimizer.log` on the device.
 
-To run it on a handheld that isn't a ROG Xbox Ally / Ally X:
+### Handheld or PC
+
+The same command works on both. It picks the mode on its own:
+
+| Mode | Used on | Difference |
+|---|---|---|
+| **Handheld** | ROG Xbox Ally / Ally X | Every step. |
+| **PC** | Any other Windows PC | Skips the handheld-only steps (auto turn-off on battery, Xbox full screen experience, Armoury Crate SE) and keeps everyday apps: Notepad, Calculator, Paint, Photos, Snipping Tool, Camera, Sound Recorder, Sticky Notes and Clock. |
+
+To choose the mode yourself, put `set ALLY_MODE=PC && ` or `set ALLY_MODE=Handheld && ` in front of the command. For example, on a handheld that isn't an Xbox Ally (Legion Go, MSI Claw, original ROG Ally):
 
 ```bat
-set ALLY_FORCE=1 && powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/LuscyPierson/AllyOptimizer/main/install.ps1 | iex"
+set ALLY_MODE=Handheld && powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/LuscyPierson/AllyOptimizer/main/install.ps1 | iex"
 ```
 
 ## Quick start (from a folder)
 
-1. Copy the whole folder to the Ally. Keep all the files together.
+1. Copy the whole folder to the Ally or PC. Keep all the files together.
 2. Double-click **`Run AllyOptimizer.cmd`**.
 3. Click **Yes** on the Administrator (UAC) prompt.
 4. Type **Y** to start.
 5. When it finishes, type **Y** to restart.
 6. After the restart, Armoury Crate SE opens so you can install ASUS BIOS and firmware updates.
 
-A System Restore point is created before anything changes.
+The mode is picked the same way. To choose it, run `Main.ps1 -Mode PC` or `Main.ps1 -Mode Handheld`.
+
+### Restore point
+
+A System Restore point is always made first. If System Protection is off (common on desktop PCs), it's turned on. If a restore point still can't be made, AllyOptimizer stops and changes nothing.
 
 ## What it does
 
 | Step | Details |
 |---|---|
-| Restore point | Creates a System Restore point so you can roll back. |
+| Restore point | Turns on System Protection if needed and creates a System Restore point so you can roll back. Stops if it can't. |
 | Widgets, Copilot, Recall | Uninstalls them and sets policies so Windows updates don't bring them back. |
-| Bloat apps | Removes Clipchamp, Bing News/Weather, Solitaire, Teams, Mail and Calendar, Outlook, Maps, Tips, Feedback Hub, Phone Link, Photos, Camera, Paint, Notepad, Calculator, Snipping Tool and more, for all users. |
+| Bloat apps | Removes Clipchamp, Bing News/Weather, Solitaire, Teams, Mail and Calendar, Outlook, Maps, Tips, Feedback Hub, Phone Link, Photos, Camera, Paint, Notepad, Calculator, Snipping Tool and more, for all users. In PC mode, Notepad, Calculator, Paint, Photos, Snipping Tool, Camera, Sound Recorder, Sticky Notes and Clock are kept. |
 | OneDrive | Uninstalls OneDrive. Files already in your OneDrive folder stay where they are. |
 | Telemetry and ads | Sets telemetry to the minimum. Turns off the advertising ID, activity history, Start and lock screen ads, tips, suggested apps and Bing results in Start search. |
 | Background apps | Stops Store apps running in the background, which saves battery. |
 | Services and tasks | Disables telemetry, Maps, error reporting, demo mode and other unneeded services and scheduled tasks. |
 | Startup bloat | Stops Edge Startup Boost and Edge running in the background, and removes Teams, OneDrive and Edge auto-start entries. Game launchers are left alone. |
 | Gaming tweaks | Turns on Game Mode, hardware-accelerated GPU scheduling and optimizations for windowed games. Turns off Game Bar background recording. Gives games higher CPU/GPU priority, turns off mouse acceleration, and stops the Sticky Keys pop-ups. Memory Integrity is not changed. |
-| Auto turn-off | On battery, the Ally turns off (hibernates) after 15 minutes idle. Your games and apps are saved and come back when you press power. Nothing changes when it's plugged in. |
+| Auto turn-off | Handheld only. On battery, the Ally turns off (hibernates) after 15 minutes idle. Your games and apps are saved and come back when you press power. Nothing changes when it's plugged in. |
 | Storage Sense | Cleans temp files and old Recycle Bin items automatically every month. Downloads is never touched. |
 | Xbox theme | Dark mode, Xbox-green accent on Start, the taskbar and title bars, file extensions shown, and File Explorer opens to This PC. |
-| Xbox full screen experience | Installs the Xbox app and Gaming Services if missing. On other handhelds it also unlocks the full screen experience (marks the device as a handheld and turns on its Windows feature flags with ViVeTool). Then opens **Settings > Gaming > Full screen experience** so you can set Xbox as the home app and turn on starting in it. |
+| Xbox full screen experience | Handheld only. Installs the Xbox app and Gaming Services if missing. On other handhelds it also unlocks the full screen experience (marks the device as a handheld and turns on its Windows feature flags with ViVeTool). Then opens **Settings > Gaming > Full screen experience** so you can set Xbox as the home app and turn on starting in it. |
 | Wallpaper | Sets `xboxWallpaper.jpg` as the desktop, lock screen and sign-in background for every user. |
 | Game launchers | Installs **Steam**, the **Epic Games Launcher** and **Battle.net** if they aren't already installed. |
 | Chrome | Installs **Google Chrome** if it's missing and makes it the default browser. |
@@ -93,7 +106,7 @@ Then run any function. Add `-WhatIf` to see what it would do without changing an
 
 | Function | What it does |
 |---|---|
-| `Invoke-AllyOptimize` | Runs every step below, in order. |
+| `Invoke-AllyOptimize` | Runs every step below, in order. Use `-Mode PC` or `-Mode Handheld` to choose the mode. |
 | `Get-AllyDevice` | Shows whether this is an Ally or an Ally X. |
 | `New-AllyRestorePoint` | Creates a restore point. |
 | `Remove-AllyShellExtras` | Uninstalls Widgets, Copilot and Recall. |
@@ -135,6 +148,7 @@ Examples:
 
 ```powershell
 Invoke-AllyOptimize -WhatIf            # preview the whole run
+Invoke-AllyOptimize -Mode PC           # run for a regular PC
 Remove-AllyBloatApps -Extra 'Some.App' # also remove another app
 Set-AllyWallpaper -Path 'D:\halo.jpg'  # use a different wallpaper
 ```
@@ -168,7 +182,7 @@ C:\ProgramData\AllyOptimizer\AllyOptimizer.log
 
 ## Things to know
 
-- **Only runs on the Ally.** It stops if the device isn't detected as a ROG Xbox Ally or Ally X. To run it anyway, use `Invoke-AllyOptimize -Force`.
+- **Handheld steps only run on the Ally.** Any other device gets PC mode unless you choose Handheld (see [Handheld or PC](#handheld-or-pc)).
 - **Windows Home.** Some settings (enforcing the wallpaper for all users, and the default browser policy) are officially for Pro and higher editions. They usually work on Home. If one doesn't:
   - **Chrome:** tap **Set default** on the Settings page the script opens.
   - **Wallpaper:** set it in Settings > Personalization.
@@ -183,7 +197,7 @@ C:\ProgramData\AllyOptimizer\AllyOptimizer.log
 
 ## Undo
 
-- **Everything:** open **Create a restore point** > **System Restore** and pick the "AllyOptimizer - before debloat" point.
+- **Everything:** open **Create a restore point** > **System Restore** and pick the "AllyOptimizer - before changes" point.
 - **Wallpaper lock only:** run `Reset-AllyWallpaper`.
 - **Monthly updates:** run `Unregister-AllyUpdateSchedule`.
 - **An app:** reinstall it from the Microsoft Store.
