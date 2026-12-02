@@ -316,30 +316,39 @@ function Remove-AllyAppxPackage {
     <#
     .SYNOPSIS Removes one app for all users, giving up after a time limit so a stuck removal
               can't freeze the whole run.
+    .DESCRIPTION Closes the app first, then removes it in a separate PowerShell process. If that
+                 process is still running after the time limit it is killed (a stuck job can't
+                 be stopped reliably, a process can).
     .OUTPUTS 'OK', 'Timeout', or the error message.
     #>
     param(
         [Parameter(Mandatory)] [string] $FullName,
         [int] $TimeoutSeconds = 180
     )
-    $job = Start-Job -ScriptBlock {
-        param($n)
-        Remove-AppxPackage -Package $n -AllUsers -ErrorAction Stop
-    } -ArgumentList $FullName
-    try {
-        if (-not (Wait-Job -Job $job -Timeout $TimeoutSeconds)) {
-            Stop-Job -Job $job
-            return 'Timeout'
-        }
-        try {
-            Receive-Job -Job $job -ErrorAction Stop | Out-Null
-            return 'OK'
-        } catch {
-            return $_.Exception.Message
-        }
-    } finally {
-        Remove-Job -Job $job -Force -ErrorAction SilentlyContinue
+
+    # A running app (e.g. Snipping Tool in the background) blocks its own removal.
+    $pkg = Get-AppxPackage -AllUsers -ErrorAction SilentlyContinue | Where-Object { $_.PackageFullName -eq $FullName } | Select-Object -First 1
+    if ($pkg -and $pkg.InstallLocation) {
+        Get-Process -ErrorAction SilentlyContinue |
+            Where-Object { $_.Path -and $_.Path.StartsWith($pkg.InstallLocation, [StringComparison]::OrdinalIgnoreCase) } |
+            Stop-Process -Force -ErrorAction SilentlyContinue
     }
+
+    $errFile = Join-Path $env:TEMP "AllyOptimizer-remove-$PID.txt"
+    Remove-Item $errFile -Force -ErrorAction SilentlyContinue
+    $cmd = "try { Remove-AppxPackage -Package '$FullName' -AllUsers -ErrorAction Stop; exit 0 } " +
+           "catch { Set-Content -Path '$errFile' -Value `$_.Exception.Message; exit 1 }"
+    $proc = Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -PassThru `
+        -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', $cmd)
+
+    if (-not $proc.WaitForExit($TimeoutSeconds * 1000)) {
+        try { $proc.Kill() } catch { }
+        return 'Timeout'
+    }
+    if ($proc.ExitCode -eq 0) { return 'OK' }
+    $msg = Get-Content -Path $errFile -Raw -ErrorAction SilentlyContinue
+    Remove-Item $errFile -Force -ErrorAction SilentlyContinue
+    if ($msg) { return $msg.Trim() } else { return "exit code $($proc.ExitCode)" }
 }
 
 function Remove-AllyBloatApps {
@@ -369,7 +378,12 @@ function Remove-AllyBloatApps {
     $installed    = Get-AppxPackage -AllUsers -ErrorAction SilentlyContinue
     $provisioned  = Get-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue
 
+    $appxStuck = $false
     foreach ($name in $targets) {
+        if ($appxStuck) {
+            Write-AllyLog "Skipped $name (Windows' app installer is stuck; restart and run again to finish)." 'Skip'
+            continue
+        }
         if (Test-AllyProtected $name) {
             Write-AllyLog "Protected, skipping: $name" 'Skip'
             continue
@@ -389,10 +403,14 @@ function Remove-AllyBloatApps {
                 $result = Remove-AllyAppxPackage -FullName $p.PackageFullName
                 switch ($result) {
                     'OK'      { Write-AllyLog "Removed: $name" 'OK' }
-                    'Timeout' { Write-AllyLog "Removing $name took over 3 minutes; skipped so the run can continue. Windows may finish removing it in the background." 'Warn' }
+                    'Timeout' {
+                        Write-AllyLog "Removing $name took over 3 minutes, so Windows' app installer is stuck. Skipping the rest of the app removals; restart and run AllyOptimizer again to finish them." 'Warn'
+                        $appxStuck = $true
+                    }
                     default   { Write-AllyLog "Failed to remove $name - $result" 'Error' }
                 }
             }
+            if ($appxStuck) { continue }
             # De-provision so new user profiles / feature updates don't bring it back.
             foreach ($pp in $prov) {
                 $done = $false
