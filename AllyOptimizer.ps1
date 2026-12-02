@@ -1511,6 +1511,11 @@ function Update-AllyWindows {
     Assert-AllyAdmin
     Enable-AllyMicrosoftUpdate
 
+    # Regular updates plus the ones Settings lists under "Optional updates" (drivers, preview
+    # cumulative updates, feature enablement packages), which a plain search leaves out.
+    $criteria = "IsInstalled=0 and IsHidden=0 and DeploymentAction='Installation' or " +
+                "IsInstalled=0 and IsHidden=0 and DeploymentAction='OptionalInstallation'"
+
     $rebootRequired = $false
     for ($pass = 1; $pass -le 3; $pass++) {
         Write-AllyLog "Checking Windows Update (pass $pass, this can take a few minutes)..."
@@ -1520,12 +1525,12 @@ function Update-AllyWindows {
             $searcher = $session.CreateUpdateSearcher()
             $searcher.ServerSelection = 3                         # use a specific service:
             $searcher.ServiceID = $script:AllyMicrosoftUpdateId   # Microsoft Update = Windows + drivers + other MS products
-            $result = $searcher.Search('IsInstalled=0 and IsHidden=0')
+            $result = $searcher.Search($criteria)
         } catch {
             Write-AllyLog "Microsoft Update search failed ($($_.Exception.Message)); falling back to Windows Update." 'Warn'
             try {
                 $searcher = $session.CreateUpdateSearcher()
-                $result = $searcher.Search('IsInstalled=0 and IsHidden=0')
+                $result = $searcher.Search($criteria)
             } catch {
                 Write-AllyLog "Windows Update search failed - $($_.Exception.Message)" 'Error'
                 return $rebootRequired
@@ -1537,7 +1542,7 @@ function Update-AllyWindows {
             if ($u.InstallationBehavior.CanRequestUserInput) { Write-AllyLog "Skipping (needs on-screen input): $($u.Title)" 'Skip'; continue }
             if (-not $u.EulaAccepted) { $u.AcceptEula() }
             $toInstall.Add($u) | Out-Null
-            $kind = if ($u.Type -eq 2) { 'driver' } elseif ($u.BrowseOnly) { 'optional' } else { 'update' }
+            $kind = if ($u.Type -eq 2) { 'driver' } elseif ($u.BrowseOnly -or $u.DeploymentAction -eq 3) { 'optional' } else { 'update' }
             Write-AllyLog "Found ($kind): $($u.Title)"
         }
 
