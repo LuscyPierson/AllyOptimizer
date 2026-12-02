@@ -1542,7 +1542,7 @@ function Update-AllyWindows {
             if ($u.InstallationBehavior.CanRequestUserInput) { Write-AllyLog "Skipping (needs on-screen input): $($u.Title)" 'Skip'; continue }
             if (-not $u.EulaAccepted) { $u.AcceptEula() }
             $toInstall.Add($u) | Out-Null
-            $kind = if ($u.Type -eq 2) { 'driver' } elseif ($u.BrowseOnly -or $u.DeploymentAction -eq 3) { 'optional' } else { 'update' }
+            $kind = if ($u.Type -eq 2) { 'driver' } elseif ($u.BrowseOnly -or $u.DeploymentAction -eq 4) { 'optional' } else { 'update' }
             Write-AllyLog "Found ($kind): $($u.Title)"
         }
 
