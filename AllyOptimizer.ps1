@@ -1332,7 +1332,24 @@ function Set-AllyWallpaper {
         Write-AllyLog "Wallpaper copied to $dest" 'OK'
     }
 
-    # 2. Desktop, current user - applies instantly.
+    # 2. Turn off Windows Spotlight (daily photos) on the desktop and lock screen first,
+    #    otherwise it replaces the wallpaper with its own picture.
+    $cdm = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'
+    Set-AllyRegistryValue -Path $cdm -Name 'RotatingLockScreenEnabled'        -Value 0
+    Set-AllyRegistryValue -Path $cdm -Name 'RotatingLockScreenOverlayEnabled' -Value 0
+    Set-AllyRegistryValue -Path $cdm -Name 'SubscribedContent-338387Enabled'  -Value 0
+    $cloud = 'HKCU:\Software\Policies\Microsoft\Windows\CloudContent'
+    Set-AllyRegistryValue -Path $cloud -Name 'DisableWindowsSpotlightFeatures'     -Value 1
+    Set-AllyRegistryValue -Path $cloud -Name 'DisableWindowsSpotlightOnLockScreen' -Value 1
+    Set-AllyRegistryValue -Path $cloud -Name 'DisableSpotlightCollectionOnDesktop' -Value 1
+    Set-AllyRegistryValue -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\DesktopSpotlight\Settings' -Name 'EnabledState' -Value 0
+    # Background type: 0 = Picture (1 = solid color, 2 = slideshow, 3 = Spotlight).
+    Set-AllyRegistryValue -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Wallpapers' -Name 'BackgroundType' -Value 0
+    if ($PSCmdlet.ShouldProcess('Windows Spotlight', 'Stop')) {
+        Get-Process -Name 'WindowsSpotlight*', 'SpotlightDesktop*' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    }
+
+    # 3. Desktop, current user - applies instantly.
     if ($PSCmdlet.ShouldProcess('Current user desktop', 'Set wallpaper')) {
         $desk = 'HKCU:\Control Panel\Desktop'
         Set-ItemProperty -Path $desk -Name 'WallpaperStyle' -Value '10'   # Fill
@@ -1347,20 +1364,14 @@ public static class AllyWallpaper {
 '@
         }
         # SPI_SETDESKWALLPAPER = 0x14, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE = 0x3
-        if ([AllyWallpaper]::SystemParametersInfo(0x14, 0, $dest, 0x3)) {
+        $set = [AllyWallpaper]::SystemParametersInfo(0x14, 0, $dest, 0x3)
+        $now = (Get-ItemProperty -Path $desk -Name 'WallPaper' -ErrorAction SilentlyContinue).WallPaper
+        if ($set -and $now -eq $dest) {
             Write-AllyLog 'Desktop wallpaper set.' 'OK'
         } else {
-            Write-AllyLog 'Desktop wallpaper call failed.' 'Error'
+            Write-AllyLog "Desktop wallpaper didn't stick (Windows reports: '$now'). It's enforced for sign-in, so it applies after a restart." 'Warn'
         }
     }
-
-    # 3. Turn off Windows Spotlight / rotating images and lock-screen fun facts.
-    $cdm = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'
-    Set-AllyRegistryValue -Path $cdm -Name 'RotatingLockScreenEnabled'        -Value 0
-    Set-AllyRegistryValue -Path $cdm -Name 'RotatingLockScreenOverlayEnabled' -Value 0
-    Set-AllyRegistryValue -Path $cdm -Name 'SubscribedContent-338387Enabled'  -Value 0
-    Set-AllyRegistryValue -Path 'HKCU:\Software\Policies\Microsoft\Windows\CloudContent' -Name 'DisableWindowsSpotlightFeatures' -Value 1
-    Set-AllyRegistryValue -Path 'HKCU:\Software\Policies\Microsoft\Windows\CloudContent' -Name 'DisableWindowsSpotlightOnLockScreen' -Value 1
 
     # 4. Lock screen + sign-in screen (and desktop for all users) via PersonalizationCSP.
     $csp = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\PersonalizationCSP'
