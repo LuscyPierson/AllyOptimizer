@@ -71,7 +71,7 @@ A System Restore point is always made first. If System Protection is off (common
 | Wallpaper | Sets `xboxWallpaper.jpg` as the desktop, lock screen and sign-in background for every user. |
 | Game launchers | Installs **Steam**, the **Epic Games Launcher** and **Battle.net** if they aren't already installed. |
 | Chrome | Installs **Google Chrome** if it's missing and makes it the default browser. |
-| Xbox app | Installs the **Xbox app** and **Gaming Services** from the Microsoft Store if they're missing, in both modes, even if you leave out the full screen experience. If winget can't install them, it repairs winget's Store source and tries again, then opens the Store page so you can click **Get**. |
+| Xbox app | Installs the **Xbox app** and **Gaming Services** from the Microsoft Store if they're missing, and updates them if they're already there (the Xbox app won't open until a required update is installed), in both modes, even if you leave out the full screen experience. If winget can't install them, it repairs winget's Store source and tries again, then opens the Store page so you can click **Get** or **Update**. |
 | Game runtimes | Installs Visual C++ 2015–2022 (x64 and x86), DirectX and .NET Desktop Runtime 8, which prevents "VCRUNTIME140.dll is missing" errors. |
 | Disk cleanup | Deletes temp files, the Windows Update cache, crash dumps and the DirectX/AMD shader caches, empties the Recycle Bin, and runs DISM component cleanup. |
 | Updates | Installs **every** Windows update: security, cumulative, optional and preview updates, ASUS/AMD drivers, and updates for other Microsoft products. Also updates Defender definitions and Microsoft Store apps (Xbox, Gaming Services), and upgrades apps through winget (Steam, Epic, Battle.net, Chrome). Then sets **Armoury Crate SE** to open after the restart, so you can install BIOS and firmware updates from its Update Center. |
@@ -136,7 +136,7 @@ Then run any function. Add `-WhatIf` to see what it would do without changing an
 | `Get-AllyLaunchers` | Shows which game launchers are installed. |
 | `Install-AllyLaunchers` | Installs Steam, Epic and Battle.net. |
 | `Install-AllyChrome` | Installs Chrome and makes it the default browser. |
-| `Install-AllyXboxApp` | Installs the Xbox app and Gaming Services if they're missing. |
+| `Install-AllyXboxApp` | Installs the Xbox app and Gaming Services if they're missing, and updates them. |
 | `Clear-AllyTempFiles` | Runs the disk cleanup. |
 | `Update-Ally` | Runs every update below. Use `-NoWait` to skip pausing for Armoury Crate. |
 | `Update-AllyWindows` | Installs all Windows updates: optional and preview updates, drivers, and other Microsoft products. |

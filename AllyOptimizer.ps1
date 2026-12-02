@@ -877,9 +877,11 @@ $script:AllyXboxApps = @(
 
 function Install-AllyXboxApp {
     <#
-    .SYNOPSIS Installs the Xbox app and Gaming Services from the Microsoft Store if they're missing.
+    .SYNOPSIS Installs the Xbox app and Gaming Services from the Microsoft Store if they're missing,
+              and updates them if they're already there (the Xbox app won't open until a required
+              update is installed).
     .DESCRIPTION Tries winget (Microsoft Store source), repairs winget's sources and tries again,
-                 and as a last resort opens the app's Store page so you can click Get.
+                 and as a last resort opens the app's Store page so you can click Get / Update.
     #>
     [CmdletBinding(SupportsShouldProcess)]
     param()
@@ -889,8 +891,31 @@ function Install-AllyXboxApp {
     $repaired = $false
 
     foreach ($app in $script:AllyXboxApps) {
-        if (Get-AppxPackage -AllUsers -Name $app.Appx -ErrorAction SilentlyContinue) {
-            Write-AllyLog "$($app.Name) already installed." 'Skip'
+        $existing = Get-AppxPackage -AllUsers -Name $app.Appx -ErrorAction SilentlyContinue |
+            Sort-Object Version -Descending | Select-Object -First 1
+        if ($existing) {
+            if (-not $PSCmdlet.ShouldProcess($app.Name, 'Update from Microsoft Store')) { continue }
+            Write-AllyLog "Updating $($app.Name) (installed: $($existing.Version))..."
+            # Close it so the update can replace it.
+            Get-Process -ErrorAction SilentlyContinue |
+                Where-Object { $_.Path -and $existing.InstallLocation -and $_.Path.StartsWith($existing.InstallLocation, [StringComparison]::OrdinalIgnoreCase) } |
+                Stop-Process -Force -ErrorAction SilentlyContinue
+            if ($winget) {
+                & $winget upgrade --id $app.StoreId --source msstore --exact --accept-package-agreements `
+                    --accept-source-agreements --silent --disable-interactivity 2>&1 | Out-Null
+                $code = $LASTEXITCODE
+            } else { $code = 'no winget' }
+            $after = Get-AppxPackage -AllUsers -Name $app.Appx -ErrorAction SilentlyContinue |
+                Sort-Object Version -Descending | Select-Object -First 1
+            if ($after -and [version]$after.Version -gt [version]$existing.Version) {
+                Write-AllyLog "$($app.Name) updated to $($after.Version)." 'OK'
+            } elseif ($code -eq 0 -or $code -eq -1978335189) {
+                # -1978335189 = 0x8A15002B: no newer version available.
+                Write-AllyLog "$($app.Name) is up to date ($($existing.Version))." 'OK'
+            } else {
+                Write-AllyLog "Couldn't update $($app.Name) automatically (winget exit $code); opening its Store page - click Update." 'Warn'
+                Start-Process "ms-windows-store://pdp/?ProductId=$($app.StoreId)" -ErrorAction SilentlyContinue
+            }
             continue
         }
         if (-not $PSCmdlet.ShouldProcess($app.Name, 'Install from Microsoft Store')) { continue }
