@@ -1368,58 +1368,15 @@ $script:AllyChrome = [PSCustomObject]@{
 
 function Install-AllyChrome {
     <#
-    .SYNOPSIS Installs Google Chrome (if missing) and makes it the default browser.
-    .DESCRIPTION
-        Windows 11 blocks scripts from silently changing the default browser for a signed-in
-        user, so this uses the supported method:
-          - Writes a default-associations XML (http, https, .htm, .html, ...) -> Chrome.
-          - Points the DefaultAssociationsConfiguration policy at it, so Windows applies it
-            for every user at each sign-in.
-          - Stops Edge from asking to be the default again.
-        It also opens Settings on Chrome's page so it can be confirmed immediately with one
-        tap on "Set default" (otherwise it takes effect at next sign-in).
+    .SYNOPSIS Installs Google Chrome if it's missing. Doesn't touch the default browser.
     #>
     [CmdletBinding(SupportsShouldProcess)]
     param()
 
     Assert-AllyAdmin
-    if (-not (Install-AllyPackage -App $script:AllyChrome)) {
-        if (-not $WhatIfPreference) {
-            Write-AllyLog 'Chrome is not installed, so it cannot be made the default browser.' 'Error'
-        }
-        return
-    }
-
-    Write-AllyLog 'Making Chrome the default browser...'
-
-    $xmlPath = Join-Path $script:AllyLogDir 'DefaultAppAssociations.xml'
-    $assoc = '.htm', '.html', '.shtml', '.xht', '.xhtml', 'http', 'https', 'ftp'
-    $lines = foreach ($a in $assoc) {
-        "  <Association Identifier=`"$a`" ProgId=`"ChromeHTML`" ApplicationName=`"Google Chrome`" />"
-    }
-    $xml = "<?xml version=`"1.0`" encoding=`"UTF-8`"?>`r`n<DefaultAssociations>`r`n" + ($lines -join "`r`n") + "`r`n</DefaultAssociations>`r`n"
-
-    if ($PSCmdlet.ShouldProcess($xmlPath, 'Write default app associations')) {
-        if (-not (Test-Path $script:AllyLogDir)) { New-Item -ItemType Directory -Path $script:AllyLogDir -Force | Out-Null }
-        Set-Content -Path $xmlPath -Value $xml -Encoding UTF8
-        & icacls.exe $xmlPath /grant '*S-1-5-32-545:(R)' | Out-Null
-        Write-AllyLog "Wrote $xmlPath" 'OK'
-    }
-
-    # Applied for every user at each sign-in.
-    Set-AllyRegistryValue -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System' -Name 'DefaultAssociationsConfiguration' -Value $xmlPath -Type String
-
-    # Stop Edge nagging to be the default; let Chrome check it is the default.
-    Set-AllyRegistryValue -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'   -Name 'DefaultBrowserSettingEnabled' -Value 0
-    Set-AllyRegistryValue -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'   -Name 'HideFirstRunExperience'       -Value 1
-    Set-AllyRegistryValue -Path 'HKLM:\SOFTWARE\Policies\Google\Chrome'    -Name 'DefaultBrowserSettingEnabled' -Value 1
-
-    # One-tap confirmation for the current user right now.
-    if ($PSCmdlet.ShouldProcess('Settings > Default apps > Google Chrome', 'Open')) {
-        Start-Process 'ms-settings:defaultapps?registeredAppMachine=Google%20Chrome' -ErrorAction SilentlyContinue
-        Write-AllyLog 'Opened Settings on Chrome - tap "Set default" to apply it now (otherwise it applies at next sign-in).' 'Info'
-    }
-    Write-AllyLog 'Chrome set as the default browser.' 'OK'
+    [void](Install-AllyPackage -App $script:AllyChrome)
+    # Skip Edge's first-run setup pages.
+    Set-AllyRegistryValue -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' -Name 'HideFirstRunExperience' -Value 1
 }
 
 # ---------------------------------------------------------------------------

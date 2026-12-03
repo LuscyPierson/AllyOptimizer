@@ -83,7 +83,7 @@ A System Restore point is always made first. If System Protection is off (common
 | Xbox theme | Dark mode, Xbox-green (#107C10) accent on Start, the taskbar, title bars and Settings (automatic accent from the wallpaper is turned off), file extensions shown, and File Explorer opens to This PC. |
 | Xbox full screen experience | Both modes. Installs the Xbox app and Gaming Services if missing. On anything other than an Xbox Ally (other handhelds, desktops, laptops, Intel/AMD or ARM) it also unlocks the full screen experience: marks the device as a handheld and turns on its Windows feature flags with ViVeTool. Then opens **Settings > Gaming** so you can set Xbox as the home app. To leave it out, put `set ALLY_FSE=0 && ` in front of the one-line command. |
 | Wallpaper | Sets `xboxWallpaper.jpg` as the desktop, lock screen and sign-in background for every user. |
-| Chrome | Installs **Google Chrome** if it's missing and makes it the default browser. |
+| Chrome | Installs **Google Chrome** if it's missing. Your default browser isn't changed. |
 | Xbox app | Installs the **Xbox app** and **Gaming Services** from the Microsoft Store if they're missing, and updates them if they're already there (the Xbox app won't open until a required update is installed), in both modes, even if you leave out the full screen experience. If winget can't install them, it repairs winget's Store source and tries again, then opens the Store page so you can click **Get** or **Update**. |
 | Game runtimes | Installs Visual C++ 2015–2022 (x64 and x86), DirectX and .NET Desktop Runtime 8, which prevents "VCRUNTIME140.dll is missing" errors. |
 | Disk cleanup | Deletes temp files, the Windows Update cache, crash dumps and the DirectX/AMD shader caches and empties the Recycle Bin. It doesn't run DISM. |
@@ -149,7 +149,7 @@ Then run any function. Add `-WhatIf` to see what it would do without changing an
 | `Disable-AllyFullScreenExperience` | Undoes the unlock on a non-Ally device (device type and feature flags). The Xbox app stays. |
 | `Set-AllyWallpaper` | Sets the wallpaper everywhere. Use `-Path` for another image, `-NoEnforce` to let users change it. |
 | `Reset-AllyWallpaper` | Unlocks the wallpaper so it can be changed in Settings again. |
-| `Install-AllyChrome` | Installs Chrome and makes it the default browser. |
+| `Install-AllyChrome` | Installs Chrome. |
 | `Install-AllyXboxApp` | Installs the Xbox app and Gaming Services if they're missing, and updates them. |
 | `Clear-AllyTempFiles` | Runs the disk cleanup. |
 | `Update-Ally` | Runs every update below. Use `-NoWait` to skip pausing for Armoury Crate. |
@@ -202,8 +202,7 @@ C:\ProgramData\AllyOptimizer\AllyOptimizer.log
 ## Things to know
 
 - **Handheld steps only run on the Ally.** Any other device gets PC mode unless you choose Handheld (see [Handheld or PC](#handheld-or-pc)).
-- **Windows Home.** Some settings (enforcing the wallpaper for all users, and the default browser policy) are officially for Pro and higher editions. They usually work on Home. If one doesn't:
-  - **Chrome:** tap **Set default** on the Settings page the script opens.
+- **Windows Home.** Some settings (such as enforcing the wallpaper for all users) are officially for Pro and higher editions. They usually work on Home. If one doesn't:
   - **Wallpaper:** set it in Settings > Personalization.
 - **Armoury Crate updates need a tap.** ASUS doesn't offer a command-line or silent updater for Armoury Crate SE, and flashing a BIOS unattended risks bricking the device if power is lost. So the run doesn't wait for it: Armoury Crate SE opens after the restart, and you install its updates from **Settings > Update Center > Check for updates** whenever you like. Keep the handheld plugged in for BIOS updates. To have the run open it and wait instead, use `Invoke-AllyOptimize -WaitForArmouryCrate`.
 - **Auto turn-off timing.** The Ally goes to sleep after 15 idle minutes on battery and then hibernates (fully off). On some devices Windows counts the hibernate timer from when sleep starts, so it can take up to 30 minutes to fully power off. Change the time with `Set-AllyAutoOff -Minutes 10`.

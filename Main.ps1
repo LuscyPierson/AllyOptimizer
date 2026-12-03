@@ -9,7 +9,7 @@
         restore point -> remove Widgets/Copilot/Recall -> remove bloat apps -> remove OneDrive
         -> disable telemetry/ads/background apps/services/tasks/startup bloat
         -> gaming tweaks -> auto turn-off on battery -> Storage Sense -> Xbox theme -> wallpaper
-        -> install Chrome + make default -> game runtimes -> disk cleanup
+        -> install Chrome -> game runtimes -> disk cleanup
         -> schedule monthly updates -> Windows Update (incl. optional, drivers, other Microsoft
         products) -> Defender -> Store app updates -> app upgrades
         -> Armoury Crate SE set to open after the restart
