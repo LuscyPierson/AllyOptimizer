@@ -421,8 +421,7 @@ function Remove-AllyBloatApps {
                     $done = $true
                 } catch {
                     # Often "The system cannot find the path specified": Windows' copy of the
-                    # package is already gone. Try DISM, then check whether it's still listed.
-                    & dism.exe /Online /Remove-ProvisionedAppxPackage /PackageName:$($pp.PackageName) /Quiet /NoRestart 2>&1 | Out-Null
+                    # package is already gone. Check whether it's still listed.
                     $done = -not (Get-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue |
                                   Where-Object { $_.PackageName -eq $pp.PackageName })
                 }
@@ -1376,7 +1375,6 @@ function Install-AllyChrome {
           - Writes a default-associations XML (http, https, .htm, .html, ...) -> Chrome.
           - Points the DefaultAssociationsConfiguration policy at it, so Windows applies it
             for every user at each sign-in.
-          - Imports it with DISM so brand-new user profiles get it too.
           - Stops Edge from asking to be the default again.
         It also opens Settings on Chrome's page so it can be confirmed immediately with one
         tap on "Set default" (otherwise it takes effect at next sign-in).
@@ -1410,13 +1408,6 @@ function Install-AllyChrome {
 
     # Applied for every user at each sign-in.
     Set-AllyRegistryValue -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System' -Name 'DefaultAssociationsConfiguration' -Value $xmlPath -Type String
-
-    # New user profiles.
-    if ($PSCmdlet.ShouldProcess('Default user profile', 'DISM import default app associations')) {
-        & dism.exe /Online /Import-DefaultAppAssociations:"$xmlPath" | Out-Null
-        if ($LASTEXITCODE -eq 0) { Write-AllyLog 'Imported default associations for new users.' 'OK' }
-        else { Write-AllyLog "DISM import returned $LASTEXITCODE." 'Warn' }
-    }
 
     # Stop Edge nagging to be the default; let Chrome check it is the default.
     Set-AllyRegistryValue -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Edge'   -Name 'DefaultBrowserSettingEnabled' -Value 0
@@ -2030,7 +2021,7 @@ function Get-AllyUpdateSchedule {
 function Clear-AllyTempFiles {
     <#
     .SYNOPSIS Deletes temp files, Windows Update cache, Delivery Optimization cache, crash dumps,
-              DirectX/AMD shader caches, and runs DISM component store cleanup.
+              and DirectX/AMD shader caches. Does not run DISM.
     .NOTES    Games stutter briefly on first launch while the shader cache rebuilds.
     #>
     [CmdletBinding(SupportsShouldProcess)]
@@ -2088,19 +2079,6 @@ function Clear-AllyTempFiles {
     if ($PSCmdlet.ShouldProcess('Recycle Bin', 'Empty')) {
         Clear-RecycleBin -Force -ErrorAction SilentlyContinue
         Write-AllyLog 'Emptied Recycle Bin.' 'OK'
-    }
-
-    if ($PSCmdlet.ShouldProcess('WinSxS component store', 'DISM StartComponentCleanup')) {
-        Write-AllyLog 'Running DISM component cleanup (this can take a while)...'
-        Push-Location $env:SystemRoot
-        try {
-            & dism.exe /Online /Cleanup-Image /StartComponentCleanup /NoRestart | Out-Null
-            Write-AllyLog 'DISM component cleanup finished.' 'OK'
-        } catch {
-            Write-AllyLog "DISM component cleanup didn't run - $($_.Exception.Message)" 'Warn'
-        } finally {
-            Pop-Location
-        }
     }
 
     $after = (Get-PSDrive -Name $env:SystemDrive.TrimEnd(':')).Free
