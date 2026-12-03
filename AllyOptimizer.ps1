@@ -1227,6 +1227,9 @@ $script:AllyLaunchers = @(
         Url         = 'https://www.battle.net/download/getInstallerForGame?os=win&gameProgram=BATTLENET_APP&version=Live'
         File        = 'Battle.net-Setup.exe'
         Args        = "--lang=enUS --installpath=`"${env:ProgramFiles(x86)}\Battle.net`""
+        # Battle.net's setup opens the Battle.net app when it's done and never exits on its own.
+        Lingers     = $true
+        CloseProcs  = @('Battle.net', 'Battle.net Launcher', 'Battle.net-Setup', 'Battle.net Setup')
     }
 )
 
@@ -1254,6 +1257,46 @@ function Get-AllyLaunchers {
     }
 }
 
+function Wait-AllyInstaller {
+    <#
+    .SYNOPSIS Waits for an installer process, with a time limit, and returns its exit code ($null if it was stopped).
+    .DESCRIPTION For apps whose setup never exits (Lingers), stops waiting 45 seconds after the app is
+                 detected. Anything still running at the end is closed with its child processes.
+    #>
+    param(
+        [Parameter(Mandatory)] [System.Diagnostics.Process] $Process,
+        [Parameter(Mandatory)] $App,
+        [int] $TimeoutSec = 1200
+    )
+    $null = $Process.Handle   # keeps ExitCode readable in Windows PowerShell 5.1
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $detectedAt = $null
+    while (-not $Process.HasExited) {
+        if ($App.Lingers -and (Test-AllyLauncherInstalled $App)) {
+            if ($null -eq $detectedAt) { $detectedAt = $sw.Elapsed.TotalSeconds }
+            elseif ($sw.Elapsed.TotalSeconds - $detectedAt -ge 45) { break }
+        }
+        if ($sw.Elapsed.TotalSeconds -ge $TimeoutSec) {
+            Write-AllyLog "$($App.Name) installer was still running after $([int]($TimeoutSec / 60)) minutes; stopping it." 'Warn'
+            break
+        }
+        Start-Sleep -Seconds 3
+    }
+    if (-not $Process.HasExited) {
+        & taskkill.exe /PID $Process.Id /T /F 2>&1 | Out-Null
+        return $null
+    }
+    return $Process.ExitCode
+}
+
+function Close-AllyAppWindows {
+    <# .SYNOPSIS Closes windows an installer opened when it finished (for example the Battle.net sign-in window). #>
+    param([Parameter(Mandatory)] $App)
+    foreach ($name in @($App.CloseProcs)) {
+        if ($name) { Get-Process -Name $name -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue }
+    }
+}
+
 function Install-AllyPackage {
     <#
     .SYNOPSIS Installs one app (launcher/browser) if it isn't already installed.
@@ -1276,13 +1319,15 @@ function Install-AllyPackage {
     # 1. winget
     $winget = Get-AllyWinget
     if ($winget) {
-        & $winget install --id $App.WingetId --exact --silent `
-            --accept-package-agreements --accept-source-agreements --disable-interactivity | Out-Null
+        $wgArgs = "install --id $($App.WingetId) --exact --silent --accept-package-agreements --accept-source-agreements --disable-interactivity"
+        $wp = Start-Process -FilePath $winget -ArgumentList $wgArgs -WindowStyle Hidden -PassThru
+        $wgExit = Wait-AllyInstaller -Process $wp -App $App -TimeoutSec 900
+        Close-AllyAppWindows $App
         if (Test-AllyLauncherInstalled $App) {
             Write-AllyLog "Installed $($App.Name) (winget)." 'OK'
             return $true
         }
-        Write-AllyLog "winget couldn't install $($App.Name) (exit $LASTEXITCODE); downloading installer directly." 'Warn'
+        Write-AllyLog "winget couldn't install $($App.Name) (exit $wgExit); downloading installer directly." 'Warn'
     }
 
     # 2. Direct download from the vendor
@@ -1297,22 +1342,22 @@ function Install-AllyPackage {
         Write-AllyLog "Downloaded $($App.File)." 'OK'
 
         if ($installer -like '*.msi') {
-            $p = Start-Process msiexec.exe -ArgumentList "/i `"$installer`" $($App.Args)" -Wait -PassThru
+            $p = Start-Process msiexec.exe -ArgumentList "/i `"$installer`" $($App.Args)" -PassThru
         } else {
-            $p = Start-Process $installer -ArgumentList $App.Args -Wait -PassThru
+            $p = Start-Process $installer -ArgumentList $App.Args -PassThru
         }
+        $exit = Wait-AllyInstaller -Process $p -App $App -TimeoutSec 1200
 
-        # Battle.net's setup hands off to a background updater; give it time to finish.
-        if ($App.Name -eq 'Battle.net') {
-            for ($i = 0; $i -lt 60 -and -not (Test-AllyLauncherInstalled $App); $i++) { Start-Sleep -Seconds 5 }
-        }
+        # A setup that handed off to a background updater may need a little longer.
+        for ($i = 0; $i -lt 24 -and $App.Lingers -and -not (Test-AllyLauncherInstalled $App); $i++) { Start-Sleep -Seconds 5 }
+        Close-AllyAppWindows $App
         Remove-Item $installer -Force -ErrorAction SilentlyContinue
 
         if (Test-AllyLauncherInstalled $App) {
             Write-AllyLog "Installed $($App.Name) (direct download)." 'OK'
             return $true
         }
-        Write-AllyLog "$($App.Name) installer finished (exit $($p.ExitCode)) but it wasn't detected. It may still be finishing, or need to be completed on screen." 'Warn'
+        Write-AllyLog "$($App.Name) installer finished (exit $exit) but it wasn't detected. Install it later from its website if you need it." 'Warn'
     } catch {
         $ProgressPreference = $oldPref
         Write-AllyLog "Failed to install $($App.Name) - $($_.Exception.Message)" 'Error'
