@@ -53,13 +53,29 @@ Choose **Handheld** on a handheld that isn't an Xbox Ally (Legion Go, MSI Claw, 
 
 For the console version, which starts straight away with no window, put `set ALLY_CONSOLE=1 && ` in front of the command. With it, `set ALLY_MODE=PC && `, `set ALLY_MODE=Handheld && ` and `set ALLY_FSE=0 && ` choose the mode and leave out the full screen experience.
 
-## Quick start (from a folder)
+## Quick start (from a USB drive)
 
-1. Copy the whole folder to the Ally or PC. Keep all the files together.
-2. Double-click **`Run AllyOptimizer.cmd`** and click **Yes** on the Administrator prompt.
-3. Click **Optimize**.
+**Make the USB drive** (once):
+- **On any computer:** on GitHub click **Code > Download ZIP**, unzip it, rename the folder to `AllyOptimizer` and copy it to the USB drive.
+- **On a Mac,** from this folder in Terminal:
 
-To use the console version from the folder, run `Main.ps1` (`-Mode PC` or `-Mode Handheld` to choose the mode).
+  ```bash
+  bash make-usb.sh /Volumes/YOUR_USB_NAME
+  ```
+
+**On the Ally or PC:** plug in the drive, open it and double-click **`AllyOptimizer\Run AllyOptimizer.cmd`**. Click **Yes** on the Administrator prompt, then **Optimize**.
+
+Or run it as a command: press **Win+R**, paste this and press Enter. It finds the drive by itself, whatever its letter:
+
+```
+powershell -c "gdr -PSP FileSystem|foreach{gci $_.Root -Filter 'Run AllyOptimizer.cmd' -Depth 1 -EA 0}|select -f 1|foreach{start $_.FullName}"
+```
+
+- **With internet** it runs the latest version from GitHub, so the drive never goes out of date.
+- **Without internet** it copies the files on the drive to the PC and runs them. You can unplug the drive; the steps after the restart still work. Steps that download things (updates, Chrome, the Xbox app) are skipped or wait for a connection.
+- **Options:** in cmd, run the file with `-Console` for the no-window version, or `-Offline` to always use the files on the drive, for example `"E:\AllyOptimizer\Run AllyOptimizer.cmd" -Console`.
+
+To use the console version from a folder, run `Main.ps1` (`-Mode PC` or `-Mode Handheld` to choose the mode).
 
 ### Restore point
 
@@ -106,7 +122,9 @@ A System Restore point is always made first. If System Protection is off (common
 | `install.ps1` | The one-command installer: downloads this repo from GitHub and runs `Main.ps1`. |
 | `AllyOptimizerGui.ps1` | The one-button window. |
 | `docs/` | The download page and short installer at [luscypierson.github.io/AllyOptimizer](https://luscypierson.github.io/AllyOptimizer/) (GitHub Pages). |
-| `Run AllyOptimizer.cmd` | Double-click this to open the window. |
+| `Run AllyOptimizer.cmd` | Double-click this to start from a folder or USB drive (runs `start.ps1`). |
+| `start.ps1` | Runs the latest version from GitHub, or the files on the drive when offline. |
+| `make-usb.sh` | Copies AllyOptimizer onto a USB drive from a Mac. |
 | `Main.ps1` | Asks for Administrator rights, confirms with you, runs every step, then restarts (asks first, or counts down 60 seconds when started by the one-line command). |
 | `AllyOptimizer.ps1` | All the functions that do the work. |
 | `xboxWallpaper.jpg` | The wallpaper. Replace it with any image of the same name to use your own. |
