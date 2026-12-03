@@ -8,7 +8,20 @@ Running SteamOS instead of Windows? Use [SteamOSOptimizer](https://github.com/Lu
 
 ## Quick start (one button)
 
-The first time, on the handheld or PC, open **Command Prompt** (or PowerShell), paste this and press Enter:
+### On a handheld (easiest)
+
+Use whichever is easier:
+- **Browser:** open **[luscypierson.github.io/AllyOptimizer](https://luscypierson.github.io/AllyOptimizer/)** and tap **Download AllyOptimizer**. Open the downloaded file. If Windows says "Windows protected your PC", tap **More info**, then **Run anyway**.
+- **Run box:** press **Win + R**, type this and press Enter:
+  ```
+  powershell irm luscypierson.github.io/AllyOptimizer/i|iex
+  ```
+
+On a handheld the window opens full screen and works with the built-in controller: **A** presses the selected button, and the D-pad moves between buttons. **Optimize** is selected when the window opens, so you just press **A**.
+
+### On any PC
+
+The first time, open **Command Prompt** (or PowerShell), paste this and press Enter:
 
 ```bat
 powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/LuscyPierson/AllyOptimizer/main/install.ps1 | iex"
@@ -93,6 +106,7 @@ A System Restore point is always made first. If System Protection is off (common
 |---|---|
 | `install.ps1` | The one-command installer: downloads this repo from GitHub and runs `Main.ps1`. |
 | `AllyOptimizerGui.ps1` | The one-button window. |
+| `docs/` | The download page and short installer at [luscypierson.github.io/AllyOptimizer](https://luscypierson.github.io/AllyOptimizer/) (GitHub Pages). |
 | `Run AllyOptimizer.cmd` | Double-click this to open the window. |
 | `Main.ps1` | Asks for Administrator rights, confirms with you, runs every step, then restarts (asks first, or counts down 60 seconds when started by the one-line command). |
 | `AllyOptimizer.ps1` | All the functions that do the work. |
