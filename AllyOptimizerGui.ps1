@@ -75,7 +75,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
                 Foreground="#F2F2F2" VerticalAlignment="Center" Margin="24,0,0,0"/>
     </StackPanel>
 
-    <Button x:Name="Go" Grid.Row="2" Content="Optimize" Height="64" Margin="0,18,0,0"
+    <Button x:Name="Go" Grid.Row="2" Content="Optimize" Height="64" Margin="0,18,0,0" IsDefault="True"
             FontSize="22" FontWeight="SemiBold" Foreground="#0B2A0B" Background="#9BF00B"
             BorderThickness="0" Cursor="Hand"/>
 
@@ -108,6 +108,80 @@ foreach ($name in 'Title', 'Device', 'Options', 'Mode', 'Fse', 'Go', 'Status', '
 }
 $ui.Device.Text = "$deviceName  -  $($device.RamGB) GB RAM"
 $ui.Mode.SelectedIndex = if ($autoMode -eq 'Handheld') { 0 } else { 1 }
+
+# --- Handheld: full screen, bigger touch targets ------------------------------
+$screenW = [Windows.SystemParameters]::PrimaryScreenWidth
+if ($autoMode -eq 'Handheld' -or $screenW -lt 1400) {
+    $window.WindowState = 'Maximized'
+    $window.FontSize = 18
+    $ui.Title.FontSize = 36
+    $ui.Go.Height = 96
+    $ui.Go.FontSize = 30
+    $ui.Log.FontSize = 14
+    foreach ($b in $ui.RestartNow, $ui.CancelRestart) { $b.Height = 56; $b.Width = 200; $b.FontSize = 18 }
+}
+
+# A white outline shows which button the controller has selected.
+$white = (New-Object Windows.Media.BrushConverter).ConvertFromString('#FFFFFF')
+foreach ($b in $ui.Go, $ui.RestartNow, $ui.CancelRestart) {
+    $b.Add_GotKeyboardFocus({ param($s, $e) $s.BorderBrush = $white; $s.BorderThickness = 4 })
+    $b.Add_LostKeyboardFocus({ param($s, $e) $s.BorderThickness = 0 })
+}
+
+# --- Controller (Xbox-style / XInput, e.g. the Ally's built-in controller) ------
+# A = press the selected button, D-pad = move between buttons.
+try {
+    Add-Type -Namespace AllyOptimizer -Name XInput -MemberDefinition @'
+[StructLayout(LayoutKind.Sequential)]
+public struct State {
+    public uint PacketNumber;
+    public ushort Buttons;
+    public byte LeftTrigger, RightTrigger;
+    public short ThumbLX, ThumbLY, ThumbRX, ThumbRY;
+}
+[DllImport("xinput1_4.dll", EntryPoint = "XInputGetState")]
+public static extern int GetState(int userIndex, out State state);
+'@ -ErrorAction Stop
+    $script:padReady = $true
+} catch { $script:padReady = $false }
+$script:padPrev = 0
+
+function Invoke-FocusedButton {
+    $el = [Windows.Input.Keyboard]::FocusedElement
+    if ($el -is [Windows.Controls.Button] -and $el.IsEnabled -and $el.IsVisible) {
+        $peer = New-Object Windows.Automation.Peers.ButtonAutomationPeer($el)
+        $peer.GetPattern([Windows.Automation.Peers.PatternInterface]::Invoke).Invoke()
+    } elseif ($ui.Go.IsEnabled) {
+        $ui.Go.Focus() | Out-Null
+    }
+}
+
+$padTimer = New-Object Windows.Threading.DispatcherTimer
+$padTimer.Interval = [TimeSpan]::FromMilliseconds(80)
+$padTimer.Add_Tick({
+    if (-not $script:padReady -or -not $window.IsActive) { return }
+    $buttons = 0
+    for ($i = 0; $i -lt 4; $i++) {
+        $st = New-Object AllyOptimizer.XInput+State
+        if ([AllyOptimizer.XInput]::GetState($i, [ref] $st) -eq 0) { $buttons = $buttons -bor $st.Buttons }
+    }
+    $pressed = $buttons -band (-bnot $script:padPrev)
+    $script:padPrev = $buttons
+    if ($pressed -band 0x1000) { Invoke-FocusedButton }                      # A
+    $dir = $null
+    if ($pressed -band 0x0001) { $dir = 'Up' }                               # D-pad
+    if ($pressed -band 0x0002) { $dir = 'Down' }
+    if ($pressed -band 0x0004) { $dir = 'Left' }
+    if ($pressed -band 0x0008) { $dir = 'Right' }
+    if ($dir) {
+        $el = [Windows.Input.Keyboard]::FocusedElement
+        if ($el -is [Windows.UIElement]) {
+            [void]$el.MoveFocus((New-Object Windows.Input.TraversalRequest([Windows.Input.FocusNavigationDirection]::$dir)))
+        } else { [void]$ui.Go.Focus() }
+    }
+})
+$padTimer.Start()
+$window.Add_ContentRendered({ [void]$ui.Go.Focus() })
 
 # --- Live log ----------------------------------------------------------------
 $logFile = $script:AllyLogFile
@@ -186,6 +260,7 @@ function Start-RestartCountdown([string] $message) {
     $script:countdownMessage = $message
     $script:countdown = 60
     $ui.RestartRow.Visibility = 'Visible'
+    [void]$ui.RestartNow.Focus()
     $ui.Status.Text = "$message Restarting in $($script:countdown) seconds."
 }
 
