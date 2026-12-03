@@ -809,6 +809,26 @@ function Set-AllyAutoOff {
     Write-AllyLog "On battery the Ally now turns off (hibernates) after $Minutes minutes idle. Plugged in: unchanged." 'OK'
 }
 
+function Send-AllyColorChange {
+    <# .SYNOPSIS Tells open windows, Start and the taskbar that the theme colors changed, so the accent applies now. #>
+    try {
+        if (-not ('AllyColor' -as [type])) {
+            Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class AllyColor {
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, UIntPtr wParam, string lParam, uint fuFlags, uint uTimeout, out UIntPtr lpdwResult);
+}
+'@
+        }
+        $r = [UIntPtr]::Zero
+        foreach ($area in 'ImmersiveColorSet', 'WindowsThemeElement') {
+            [void][AllyColor]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [UIntPtr]::Zero, $area, 2, 3000, [ref]$r)
+        }
+    } catch { }
+}
+
 function Set-AllyAppearance {
     <#
     .SYNOPSIS Xbox look: dark mode, Xbox-green accent color, and a cleaner File Explorer.
@@ -833,6 +853,15 @@ function Set-AllyAppearance {
     Set-AllyRegistryValue -Path 'HKCU:\Software\Microsoft\Windows\DWM' -Name 'ColorizationColor' -Value $green
     Set-AllyRegistryValue -Path 'HKCU:\Software\Microsoft\Windows\DWM' -Name 'ColorPrevalence'   -Value 1   # accent on title bars
     Set-AllyRegistryValue -Path 'HKCU:\Control Panel\Desktop' -Name 'AutoColorization' -Value '0' -Type String
+    # Windows 11 builds the accent from this 8-shade palette (R, G, B, 0 each), lightest to darkest.
+    # Without it, Settings and Start keep the old color.
+    [byte[]]$palette = @(
+        0xB4,0xF0,0xA8,0x00,  0x7C,0xD8,0x6C,0x00,  0x3F,0xA8,0x3A,0x00,  0x10,0x7C,0x10,0x00,
+        0x0B,0x5A,0x0B,0x00,  0x08,0x45,0x08,0x00,  0x06,0x38,0x06,0x00,  0x10,0x7C,0x10,0x00)
+    Set-AllyRegistryValue -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Accent' -Name 'AccentPalette' -Value $palette -Type Binary
+    Set-AllyRegistryValue -Path 'HKCU:\Software\Microsoft\Windows\DWM' -Name 'ColorizationAfterglow' -Value $green
+    Set-AllyRegistryValue -Path 'HKCU:\Software\Microsoft\Windows\DWM' -Name 'EnableWindowColorization' -Value 1
+    Send-AllyColorChange
 
     # File Explorer: show file extensions, open to This PC, no ads/sync nags
     $adv = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
@@ -1045,7 +1074,7 @@ function Disable-AllyFullScreenExperience {
 function Disable-AllyStartupBloat {
     <#
     .SYNOPSIS Stops Edge, Teams and other Microsoft apps launching or running in the background at sign-in.
-    .DESCRIPTION Frees RAM and battery. Game launchers (Steam, Epic, Battle.net) are left as they are.
+    .DESCRIPTION Frees RAM and battery. Game launchers you installed are left as they are.
     #>
     [CmdletBinding(SupportsShouldProcess)]
     param()
@@ -1177,7 +1206,7 @@ function Show-AllySummary {
     foreach ($x in $script:AllyXboxApps) {
         $rows[$x.Name] = if (Get-AppxPackage -AllUsers -Name $x.Appx -ErrorAction SilentlyContinue) { 'Installed' } else { 'NOT installed' }
     }
-    foreach ($l in $script:AllyLaunchers + $script:AllyChrome) {
+    foreach ($l in @($script:AllyChrome)) {
         $rows[$l.Name] = if (Test-AllyLauncherInstalled $l) { 'Installed' } else { 'NOT installed' }
     }
     $rows['Monthly updates'] = if ($next) { "Next run $next" } else { 'Not scheduled' }
@@ -1195,43 +1224,8 @@ function Show-AllySummary {
 }
 
 # ---------------------------------------------------------------------------
-# Game launchers
+# App installs (Chrome)
 # ---------------------------------------------------------------------------
-
-$script:AllyLaunchers = @(
-    [PSCustomObject]@{
-        Name        = 'Steam'
-        WingetId    = 'Valve.Steam'
-        DisplayName = 'Steam'
-        ExePaths    = @("${env:ProgramFiles(x86)}\Steam\steam.exe", "$env:ProgramFiles\Steam\steam.exe")
-        Url         = 'https://cdn.akamai.steamstatic.com/client/installer/SteamSetup.exe'
-        File        = 'SteamSetup.exe'
-        Args        = '/S'
-    }
-    [PSCustomObject]@{
-        Name        = 'Epic Games Launcher'
-        WingetId    = 'EpicGames.EpicGamesLauncher'
-        DisplayName = 'Epic Games Launcher'
-        ExePaths    = @("${env:ProgramFiles(x86)}\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe",
-                        "$env:ProgramFiles\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe")
-        Url         = 'https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/installer/download/EpicGamesLauncherInstaller.msi'
-        File        = 'EpicGamesLauncherInstaller.msi'
-        Args        = '/qn /norestart'
-    }
-    [PSCustomObject]@{
-        Name        = 'Battle.net'
-        WingetId    = 'Blizzard.BattleNet'
-        DisplayName = 'Battle.net'
-        ExePaths    = @("${env:ProgramFiles(x86)}\Battle.net\Battle.net Launcher.exe",
-                        "${env:ProgramFiles(x86)}\Battle.net\Battle.net.exe")
-        Url         = 'https://www.battle.net/download/getInstallerForGame?os=win&gameProgram=BATTLENET_APP&version=Live'
-        File        = 'Battle.net-Setup.exe'
-        Args        = "--lang=enUS --installpath=`"${env:ProgramFiles(x86)}\Battle.net`""
-        # Battle.net's setup opens the Battle.net app when it's done and never exits on its own.
-        Lingers     = $true
-        CloseProcs  = @('Battle.net', 'Battle.net Launcher', 'Battle.net-Setup', 'Battle.net Setup')
-    }
-)
 
 function Test-AllyLauncherInstalled {
     <# .SYNOPSIS Returns $true if a launcher is installed (checks known paths and Add/Remove Programs). #>
@@ -1248,13 +1242,6 @@ function Test-AllyLauncherInstalled {
     $found = Get-ItemProperty -Path $uninstallKeys -ErrorAction SilentlyContinue |
         Where-Object { $_.DisplayName -eq $Launcher.DisplayName }
     return [bool]$found
-}
-
-function Get-AllyLaunchers {
-    <# .SYNOPSIS Shows which game launchers are installed. #>
-    foreach ($l in $script:AllyLaunchers) {
-        [PSCustomObject]@{ Launcher = $l.Name; Installed = (Test-AllyLauncherInstalled $l) }
-    }
 }
 
 function Wait-AllyInstaller {
@@ -1363,15 +1350,6 @@ function Install-AllyPackage {
         Write-AllyLog "Failed to install $($App.Name) - $($_.Exception.Message)" 'Error'
     }
     return $false
-}
-
-function Install-AllyLaunchers {
-    <# .SYNOPSIS Installs Steam, Epic Games Launcher and Battle.net if they aren't already installed. #>
-    [CmdletBinding(SupportsShouldProcess)]
-    param()
-
-    Assert-AllyAdmin
-    foreach ($l in $script:AllyLaunchers) { Install-AllyPackage -App $l | Out-Null }
 }
 
 # ---------------------------------------------------------------------------
@@ -1781,14 +1759,14 @@ function Update-AllyStoreApps {
 }
 
 function Update-AllyApps {
-    <# .SYNOPSIS Upgrades every winget-managed app (Steam, Epic, Battle.net, Chrome and more). #>
+    <# .SYNOPSIS Upgrades every winget-managed app (Chrome and any others you installed). #>
     [CmdletBinding(SupportsShouldProcess)]
     param()
 
     Assert-AllyAdmin
     $winget = Get-AllyWinget
     if (-not $winget) {
-        Write-AllyLog 'winget not found; skipping app upgrades (Steam, Epic, Battle.net and Chrome update themselves).' 'Skip'
+        Write-AllyLog 'winget not found; skipping app upgrades (Chrome updates itself).' 'Skip'
         return
     }
     if (-not $PSCmdlet.ShouldProcess('All winget apps', 'Upgrade')) { return }
@@ -2189,15 +2167,14 @@ function Invoke-AllyOptimize {
     Set-AllyGamingTweaks
     if ($handheld) { Set-AllyAutoOff }   # on battery: turn off after 15 min idle
     Enable-AllyStorageSense
-    Set-AllyAppearance
     Set-AllyWallpaper
+    Set-AllyAppearance      # after the wallpaper, so Windows doesn't pick an accent from it
     if ($NoFullScreenExperience) {
         Write-AllyLog 'Xbox full screen experience skipped (-NoFullScreenExperience).' 'Skip'
     } else {
         [void](Wait-AllyInternet); Enable-AllyFullScreenExperience
     }
 
-    [void](Wait-AllyInternet); Install-AllyLaunchers
     [void](Wait-AllyInternet); Install-AllyChrome
     [void](Wait-AllyInternet); Install-AllyXboxApp
     [void](Wait-AllyInternet); Install-AllyRuntimes

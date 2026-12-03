@@ -9,7 +9,7 @@
         restore point -> remove Widgets/Copilot/Recall -> remove bloat apps -> remove OneDrive
         -> disable telemetry/ads/background apps/services/tasks/startup bloat
         -> gaming tweaks -> auto turn-off on battery -> Storage Sense -> Xbox theme -> wallpaper
-        -> install Steam/Epic/Battle.net -> install Chrome + make default -> game runtimes -> disk cleanup
+        -> install Chrome + make default -> game runtimes -> disk cleanup
         -> schedule monthly updates -> Windows Update (incl. optional, drivers, other Microsoft
         products) -> Defender -> Store app updates -> app upgrades
         -> Armoury Crate SE set to open after the restart
@@ -91,7 +91,7 @@ Write-Host '  - turn off telemetry, ads and startup/background bloat'
 Write-Host '  - apply gaming tweaks, Xbox dark theme and wallpaper'
 Write-Host '  - set up the Xbox full screen experience'
 Write-Host '  - turn the Ally off after 15 min idle on battery (handheld only)'
-Write-Host '  - install the Xbox app, Steam, Epic, Battle.net, Chrome and game runtimes'
+Write-Host '  - install the Xbox app, Chrome and game runtimes'
 Write-Host '  - clean up disk space and turn on Storage Sense'
 Write-Host '  - run all Windows, driver, Store and app updates'
 Write-Host '  - open Armoury Crate SE after the restart for ASUS BIOS updates (handheld only)'
