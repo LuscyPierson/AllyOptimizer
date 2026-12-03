@@ -1246,8 +1246,7 @@ function Test-AllyLauncherInstalled {
 function Wait-AllyInstaller {
     <#
     .SYNOPSIS Waits for an installer process, with a time limit, and returns its exit code ($null if it was stopped).
-    .DESCRIPTION For apps whose setup never exits (Lingers), stops waiting 45 seconds after the app is
-                 detected. Anything still running at the end is closed with its child processes.
+    .DESCRIPTION An installer still running at the time limit is closed with its child processes.
     #>
     param(
         [Parameter(Mandatory)] [System.Diagnostics.Process] $Process,
@@ -1256,12 +1255,7 @@ function Wait-AllyInstaller {
     )
     $null = $Process.Handle   # keeps ExitCode readable in Windows PowerShell 5.1
     $sw = [Diagnostics.Stopwatch]::StartNew()
-    $detectedAt = $null
     while (-not $Process.HasExited) {
-        if ($App.Lingers -and (Test-AllyLauncherInstalled $App)) {
-            if ($null -eq $detectedAt) { $detectedAt = $sw.Elapsed.TotalSeconds }
-            elseif ($sw.Elapsed.TotalSeconds - $detectedAt -ge 45) { break }
-        }
         if ($sw.Elapsed.TotalSeconds -ge $TimeoutSec) {
             Write-AllyLog "$($App.Name) installer was still running after $([int]($TimeoutSec / 60)) minutes; stopping it." 'Warn'
             break
@@ -1275,17 +1269,9 @@ function Wait-AllyInstaller {
     return $Process.ExitCode
 }
 
-function Close-AllyAppWindows {
-    <# .SYNOPSIS Closes windows an installer opened when it finished (for example the Battle.net sign-in window). #>
-    param([Parameter(Mandatory)] $App)
-    foreach ($name in @($App.CloseProcs)) {
-        if ($name) { Get-Process -Name $name -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue }
-    }
-}
-
 function Install-AllyPackage {
     <#
-    .SYNOPSIS Installs one app (launcher/browser) if it isn't already installed.
+    .SYNOPSIS Installs one app (Chrome) if it isn't already installed.
     .DESCRIPTION Uses winget first; if winget is missing or fails, downloads the official
                  installer from the vendor and runs it silently.
     .OUTPUTS $true if the app is installed when the function finishes.
@@ -1308,7 +1294,6 @@ function Install-AllyPackage {
         $wgArgs = "install --id $($App.WingetId) --exact --silent --accept-package-agreements --accept-source-agreements --disable-interactivity"
         $wp = Start-Process -FilePath $winget -ArgumentList $wgArgs -WindowStyle Hidden -PassThru
         $wgExit = Wait-AllyInstaller -Process $wp -App $App -TimeoutSec 900
-        Close-AllyAppWindows $App
         if (Test-AllyLauncherInstalled $App) {
             Write-AllyLog "Installed $($App.Name) (winget)." 'OK'
             return $true
@@ -1333,10 +1318,6 @@ function Install-AllyPackage {
             $p = Start-Process $installer -ArgumentList $App.Args -PassThru
         }
         $exit = Wait-AllyInstaller -Process $p -App $App -TimeoutSec 1200
-
-        # A setup that handed off to a background updater may need a little longer.
-        for ($i = 0; $i -lt 24 -and $App.Lingers -and -not (Test-AllyLauncherInstalled $App); $i++) { Start-Sleep -Seconds 5 }
-        Close-AllyAppWindows $App
         Remove-Item $installer -Force -ErrorAction SilentlyContinue
 
         if (Test-AllyLauncherInstalled $App) {
