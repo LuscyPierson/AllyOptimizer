@@ -34,7 +34,7 @@ Click **Yes** on the Administrator prompt. The AllyOptimizer window opens, and a
 
 Two things Windows doesn't let a script do. Both are one tap:
 - **Home app:** set it to Xbox in **Settings > Gaming > Full screen experience**. The window reminds you at the end.
-- **ASUS BIOS updates (Ally only):** Armoury Crate SE opens after the first restart. Install them from **Settings > Update Center**. This is optional, because Windows Update already installs the ASUS drivers and firmware that ASUS publishes there.
+- **ASUS updates (Ally only):** after the restart, once the Windows updates are done, Armoury Crate SE opens and runs **Update Center > Check for updates > Update all** by itself. Keep the handheld plugged in. A BIOS update ends with a restart that Armoury Crate asks you to confirm.
 
 If something goes wrong, the window says so, and the full log is at `C:\ProgramData\AllyOptimizer\AllyOptimizer.log`.
 
@@ -102,7 +102,7 @@ A System Restore point is always made first. If System Protection is off (common
 | Xbox app | Installs the **Xbox app** and **Gaming Services** from the Microsoft Store if they're missing, and updates them if they're already there (the Xbox app won't open until a required update is installed), in both modes, even if you leave out the full screen experience. If winget can't install them, it repairs winget's Store source and tries again, then opens the Store page so you can click **Get** or **Update**. |
 | Game runtimes | Installs Visual C++ 2015–2022 (x64 and x86), DirectX and .NET Desktop Runtime 8, which prevents "VCRUNTIME140.dll is missing" errors. |
 | Disk cleanup | Deletes temp files, the Windows Update cache, crash dumps and the DirectX/AMD shader caches and empties the Recycle Bin. It doesn't run DISM. |
-| Updates | Installs **every** Windows update: security, cumulative, optional and preview updates, ASUS/AMD drivers, and updates for other Microsoft products. Also updates Defender definitions and Microsoft Store apps (Xbox, Gaming Services), and upgrades apps through winget (Chrome and any others you installed). Then sets **Armoury Crate SE** to open after the restart, so you can install BIOS and firmware updates from its Update Center. |
+| Updates | Installs **every** Windows update: security, cumulative, optional and preview updates, ASUS/AMD drivers, and updates for other Microsoft products. Also updates Defender definitions and Microsoft Store apps (Xbox, Gaming Services), and upgrades apps through winget (Chrome and any others you installed). Then, after the restart and once Windows has no more restarts to do, opens **Armoury Crate SE** and starts its updates (BIOS, firmware, drivers): it presses **Update Center > Check for updates > Update all** for you. |
 | Monthly updates | Schedules the updates to run automatically on the 1st of every month (see [Monthly updates](#monthly-updates)). |
 | Summary | Shows a summary at the end: device, disk space freed, which apps are installed (including the Xbox app and Gaming Services), the next update run, and whether a restart is needed. |
 | What was deleted | The very last thing shown, under a `========` line: how much was deleted in all, then each item (every removed app, OneDrive, and each cache or temp folder) with its size. The window's status line shows the total too. After the restart, the list also includes anything the finishing steps removed. |
@@ -177,7 +177,8 @@ Then run any function. Add `-WhatIf` to see what it would do without changing an
 | `Update-AllyDefender` | Updates Defender virus definitions. |
 | `Update-AllyStoreApps` | Updates Microsoft Store apps. |
 | `Update-AllyApps` | Upgrades all apps through winget. |
-| `Update-AllyArmouryCrate` | Opens Armoury Crate SE for ASUS BIOS, firmware and driver updates. Use `-AtNextSignIn` to open it after the next restart instead. |
+| `Update-AllyArmouryCrate` | Opens Armoury Crate SE and starts its updates. Use `-AtNextSignIn` to do it after the next restart instead. |
+| `Start-AllyArmouryCrateUpdate` | Opens Armoury Crate SE and presses Update Center > Check for updates > Update all. |
 | `Register-AllyUpdateSchedule` | Schedules updates monthly. Use `-Day` (1–28) and `-Time` (`HH:mm`) to change when. |
 | `Get-AllyUpdateSchedule` | Shows the monthly tasks and their last and next run. |
 | `Unregister-AllyUpdateSchedule` | Removes the monthly tasks. |
@@ -198,7 +199,7 @@ Running AllyOptimizer creates two tasks in Task Scheduler, under **Task Schedule
 | Task | When | What it does |
 |---|---|---|
 | Monthly Updates | 1st of the month, 3:00 AM | Runs in the background with no windows. Installs all Windows updates (optional, drivers, other Microsoft products), Defender definitions, Store app updates and winget app upgrades. |
-| Armoury Crate Updates | 1st of the month, 12:00 PM | Opens Armoury Crate SE so you can install ASUS BIOS, firmware and driver updates. |
+| Armoury Crate Updates | 1st of the month, 12:00 PM | Opens Armoury Crate SE and starts its updates (BIOS, firmware, drivers). |
 
 - If the Ally is asleep or off at those times, each task runs as soon as it's next on and connected to the internet.
 - The monthly tasks **never** restart the device, so a game is never interrupted. Windows prompts you to restart when an update needs it.
@@ -221,7 +222,7 @@ C:\ProgramData\AllyOptimizer\AllyOptimizer.log
 ## Things to know
 
 - **Handheld steps only run on the Ally.** Any other device gets PC mode unless you choose Handheld (see [Handheld or PC](#handheld-or-pc)).
-- **Armoury Crate updates need a tap.** ASUS doesn't offer a command-line or silent updater for Armoury Crate SE, and flashing a BIOS unattended risks bricking the device if power is lost. So the run doesn't wait for it: Armoury Crate SE opens after the restart, and you install its updates from **Settings > Update Center > Check for updates** whenever you like. Keep the handheld plugged in for BIOS updates. To have the run open it and wait instead, use `Invoke-AllyOptimize -WaitForArmouryCrate`.
+- **Armoury Crate updates are started for you.** ASUS doesn't offer a command-line updater, so AllyOptimizer opens Armoury Crate SE and presses **Update Center > Check for updates > Update all** through Windows UI Automation. It runs only after Windows has finished its own restarts, so the two never fight. Keep the handheld plugged in for BIOS updates; Armoury Crate asks before the restart that flashes the BIOS. If a future Armoury Crate version renames those buttons, it's left open on screen and the log says which button to tap.
 - **Auto turn-off timing.** The Ally goes to sleep after 15 idle minutes on battery and then hibernates (fully off). On some devices Windows counts the hibernate timer from when sleep starts, so it can take up to 30 minutes to fully power off. Change the time with `Set-AllyAutoOff -Minutes 10`.
 - **Shader cache.** Games stutter briefly the first time you launch them after a cleanup, while the cache rebuilds.
 - **Removed apps** like Notepad, Calculator, Paint and Photos can be reinstalled from the Microsoft Store.

@@ -12,7 +12,7 @@
         -> install Chrome -> game runtimes -> disk cleanup
         -> schedule monthly updates -> Windows Update (incl. optional, drivers, other Microsoft
         products) -> Defender -> Store app updates -> app upgrades
-        -> Armoury Crate SE set to open after the restart
+        -> Armoury Crate SE updates start by themselves after the restart
     - Restarts when finished (with -Yes: after a 60-second countdown; otherwise asks).
 
 .PARAMETER Yes   Start right away without the "Start now?" question (used by install.ps1).
@@ -94,7 +94,7 @@ Write-Host '  - turn the Ally off after 15 min idle on battery (handheld only)'
 Write-Host '  - install the Xbox app, Chrome and game runtimes'
 Write-Host '  - clean up disk space and turn on Storage Sense'
 Write-Host '  - run all Windows, driver, Store and app updates'
-Write-Host '  - open Armoury Crate SE after the restart for ASUS BIOS updates (handheld only)'
+Write-Host '  - start Armoury Crate SE updates after the restart (handheld only)'
 Write-Host '  - schedule updates to run every month'
 Write-Host 'A restore point is made first. If it cannot be made, nothing is changed.'
 Write-Host ''

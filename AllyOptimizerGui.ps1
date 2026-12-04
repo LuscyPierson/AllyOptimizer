@@ -217,7 +217,7 @@ $work = {
             $reboot = Invoke-AllyFinishSetup -Quiet
             [PSCustomObject]@{ AllyResult = $true; Ok = $true; Reboot = [bool]$reboot; Error = $null }
         } else {
-            Invoke-AllyOptimize -Mode $mode -NoFullScreenExperience:$noFse -Quiet
+            Invoke-AllyOptimize -Mode $mode -NoFullScreenExperience:$noFse -Quiet -ArmouryCrateAfterRestart
             Register-AllyResume -GuiPath $gui
             [PSCustomObject]@{ AllyResult = $true; Ok = $true; Reboot = $true; Error = $null }
         }

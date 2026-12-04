@@ -1788,6 +1788,124 @@ function Get-AllyArmouryCrateAppId {
         Select-Object -First 1 -ExpandProperty AppID
 }
 
+function Find-AllyUiElement {
+    <# .SYNOPSIS Waits for a control in a window whose name matches one of the patterns (UI Automation). #>
+    param($Root, [string[]] $Pattern, [int] $TimeoutSec = 30)
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        try {
+            $all = $Root.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
+            foreach ($p in $Pattern) {
+                foreach ($el in $all) {
+                    $n = $el.Current.Name
+                    if ($n -and $n.Trim() -match $p -and $el.Current.IsEnabled -and -not $el.Current.IsOffscreen) { return $el }
+                }
+            }
+        } catch { }
+        Start-Sleep -Seconds 2
+    } while ($sw.Elapsed.TotalSeconds -lt $TimeoutSec)
+    return $null
+}
+
+function Invoke-AllyUiElement {
+    <# .SYNOPSIS Presses a button, tab or menu item found with Find-AllyUiElement. #>
+    param($Element)
+    foreach ($pat in [Windows.Automation.InvokePattern]::Pattern,
+                     [Windows.Automation.SelectionItemPattern]::Pattern,
+                     [Windows.Automation.TogglePattern]::Pattern,
+                     [Windows.Automation.ExpandCollapsePattern]::Pattern) {
+        $obj = $null
+        if ($Element.TryGetCurrentPattern($pat, [ref] $obj)) {
+            try {
+                switch ($pat.ProgrammaticName) {
+                    { $_ -like 'Invoke*' }         { $obj.Invoke() }
+                    { $_ -like 'SelectionItem*' }  { $obj.Select() }
+                    { $_ -like 'Toggle*' }         { $obj.Toggle() }
+                    { $_ -like 'ExpandCollapse*' } { $obj.Expand() }
+                }
+                return $true
+            } catch { }
+        }
+    }
+    # Last resort: click the middle of it.
+    try {
+        $r = $Element.Current.BoundingRectangle
+        if ($r.Width -le 0) { return $false }
+        if (-not ('AllyMouse' -as [type])) {
+            Add-Type -TypeDefinition @'
+using System.Runtime.InteropServices;
+public static class AllyMouse {
+    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] public static extern void mouse_event(int f, int x, int y, int d, int e);
+}
+'@
+        }
+        [void][AllyMouse]::SetCursorPos([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2))
+        [AllyMouse]::mouse_event(0x2, 0, 0, 0, 0); [AllyMouse]::mouse_event(0x4, 0, 0, 0, 0)
+        return $true
+    } catch { return $false }
+}
+
+function Start-AllyArmouryCrateUpdate {
+    <#
+    .SYNOPSIS Opens Armoury Crate SE and starts its updates: Update Center > Check for updates > Update all.
+    .DESCRIPTION ASUS has no command-line updater, so this presses the buttons in the app with
+                 Windows UI Automation. BIOS updates finish with a restart, which Armoury Crate asks for.
+                 If a button can't be found, Armoury Crate SE is left open so you can tap it yourself.
+    .OUTPUTS 'Updating', 'UpToDate', 'Checked' or 'Manual'.
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    param([int] $CheckTimeoutSec = 240)
+
+    $appId = Get-AllyArmouryCrateAppId
+    if (-not $appId) { Write-AllyLog 'Armoury Crate SE not found; skipping its updates.' 'Skip'; return 'Manual' }
+    if (-not $PSCmdlet.ShouldProcess('Armoury Crate SE', 'Check for and install updates')) { return 'Manual' }
+
+    Write-AllyLog 'Opening Armoury Crate SE to check for ASUS updates (BIOS, firmware, drivers)...'
+    Start-Process "shell:AppsFolder\$appId"
+    $manual = 'Armoury Crate SE is open: go to Update Center > Check for updates > Update all.'
+    try {
+        Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes -ErrorAction Stop
+        $desktop = [Windows.Automation.AutomationElement]::RootElement
+        $win = $null
+        $sw = [Diagnostics.Stopwatch]::StartNew()
+        while (-not $win -and $sw.Elapsed.TotalSeconds -lt 90) {
+            Start-Sleep -Seconds 2
+            $win = $desktop.FindAll([Windows.Automation.TreeScope]::Children, [Windows.Automation.Condition]::TrueCondition) |
+                Where-Object { $_.Current.Name -like '*Armoury Crate*' } | Select-Object -First 1
+        }
+        if (-not $win) { Write-AllyLog "Armoury Crate SE didn't open in time. $manual" 'Warn'; return 'Manual' }
+        Start-Sleep -Seconds 5   # let it finish loading
+
+        $center = Find-AllyUiElement $win '^Update Center$', 'Update Center', '^Update$' 45
+        if (-not $center -or -not (Invoke-AllyUiElement $center)) { Write-AllyLog "Couldn't find Update Center. $manual" 'Warn'; return 'Manual' }
+        Start-Sleep -Seconds 4
+
+        $check = Find-AllyUiElement $win '^Check for updates?$', 'Check for update', '^Check now$' 30
+        if ($check -and (Invoke-AllyUiElement $check)) { Write-AllyLog 'Armoury Crate SE is checking for updates...' }
+        else { Write-AllyLog "Couldn't find Check for updates; looking for updates it already found." 'Info' }
+
+        # Wait for the check: either an Update all button or an up-to-date message.
+        $sw = [Diagnostics.Stopwatch]::StartNew()
+        while ($sw.Elapsed.TotalSeconds -lt $CheckTimeoutSec) {
+            $all = Find-AllyUiElement $win '^Update all$', '^Update All$', 'Update all', '^Install all$' 5
+            if ($all) {
+                if (Invoke-AllyUiElement $all) {
+                    Write-AllyLog 'Armoury Crate SE is installing ASUS updates. Keep the device plugged in; BIOS updates finish with a restart that Armoury Crate asks for.' 'OK'
+                    return 'Updating'
+                }
+            }
+            $done = Find-AllyUiElement $win 'up to date', 'latest version', 'No updates', 'no new update' 2
+            if ($done) { Write-AllyLog 'Armoury Crate SE: everything is up to date.' 'OK'; return 'UpToDate' }
+        }
+        Write-AllyLog "Armoury Crate SE checked for updates but showed no Update all button. $manual" 'Info'
+        return 'Checked'
+    } catch {
+        Write-AllyLog "Couldn't drive Armoury Crate SE automatically - $($_.Exception.Message). $manual" 'Warn'
+        return 'Manual'
+    }
+}
+
 function Update-AllyArmouryCrate {
     <#
     .SYNOPSIS Opens Armoury Crate SE so you can install ASUS BIOS, firmware and driver updates.
@@ -1815,16 +1933,27 @@ function Update-AllyArmouryCrate {
 
     if ($AtNextSignIn) {
         if (-not $PSCmdlet.ShouldProcess('Armoury Crate SE', 'Open once at next sign-in')) { return }
-        $cmd = if ($appId) { "explorer.exe shell:AppsFolder\$appId" } else { "`"$($exe.FullName)`"" }
+        $core = Join-Path $script:AllyLogDir 'AllyOptimizer.ps1'
+        if ($appId -and (Test-Path $core)) {
+            # Opens Armoury Crate SE and presses Update Center > Check for updates > Update all.
+            $cmd = "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command `". '$core'; Start-AllyArmouryCrateUpdate`""
+            $msg = 'After the restart, Armoury Crate SE opens and starts its updates by itself (Update Center > Check for updates > Update all).'
+        } else {
+            $cmd = if ($appId) { "explorer.exe shell:AppsFolder\$appId" } else { "`"$($exe.FullName)`"" }
+            $msg = 'Armoury Crate SE will open after the restart. Go to Update Center > Check for updates > Update all.'
+        }
         Set-AllyRegistryValue -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce' -Name 'AllyOptimizer Armoury Crate' -Value $cmd -Type String
-        Write-AllyLog 'Armoury Crate SE will open after the restart. Go to Settings > Update Center > Check for updates to install ASUS BIOS and firmware updates.' 'OK'
+        Write-AllyLog $msg 'OK'
         return
     }
 
     if (-not $PSCmdlet.ShouldProcess('Armoury Crate SE', 'Open for ASUS updates')) { return }
-    if ($appId) { Start-Process "shell:AppsFolder\$appId" } else { Start-Process $exe.FullName }
-
-    Write-AllyLog 'Armoury Crate SE opened. Go to Settings > Update Center > Check for updates, and install everything.' 'Info'
+    if ($appId) {
+        [void](Start-AllyArmouryCrateUpdate)
+    } else {
+        Start-Process $exe.FullName
+        Write-AllyLog 'Armoury Crate SE opened. Go to Update Center > Check for updates > Update all.' 'Info'
+    }
     if (-not $NoWait) {
         Read-Host 'Press Enter here once Armoury Crate updates are finished (BIOS updates will restart the device)'
     }
@@ -1929,7 +2058,7 @@ function Register-AllyUpdateSchedule {
           optional + drivers + other Microsoft products), Defender, Store and winget app updates.
           If the device is asleep/off at that time, it runs as soon as it's next on.
         - "Armoury Crate Updates": later the same day, opens Armoury Crate SE for the signed-in
-          user so ASUS BIOS/firmware updates can be installed (ASUS has no silent updater).
+          user and starts its updates (Update Center > Check for updates > Update all).
         The scripts are copied to C:\ProgramData\AllyOptimizer so the tasks keep working after
         this folder is deleted or moved.
     .PARAMETER Day  Day of the month (1-28). Default 1.
@@ -1983,9 +2112,9 @@ Update-Ally -Unattended
     }
     $acTime = '{0:HH:mm}' -f ([datetime]::ParseExact($Time, 'HH:mm', $null).AddHours(9))
     $xml = New-AllyMonthlyTaskXml -Day $Day -Time $acTime `
-        -Description 'AllyOptimizer: opens Armoury Crate SE once a month so ASUS BIOS, firmware and driver updates can be installed (Settings > Update Center).' `
-        -Command 'explorer.exe' `
-        -Arguments "shell:AppsFolder\$appId"
+        -Description 'AllyOptimizer: opens Armoury Crate SE once a month and starts its updates (Update Center > Check for updates > Update all).' `
+        -Command 'powershell.exe' `
+        -Arguments "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command `". '$coreDest'; Start-AllyArmouryCrateUpdate`""
     if ($PSCmdlet.ShouldProcess("$taskPath`Armoury Crate Updates", "Schedule on day $Day at $acTime")) {
         try {
             Register-ScheduledTask -TaskPath $taskPath -TaskName 'Armoury Crate Updates' -Xml $xml -Force -ErrorAction Stop | Out-Null
@@ -2140,7 +2269,8 @@ function Invoke-AllyOptimize {
         [switch] $Force,
         [switch] $WaitForArmouryCrate,
         [switch] $NoFullScreenExperience,
-        [switch] $Quiet
+        [switch] $Quiet,
+        [switch] $ArmouryCrateAfterRestart   # the window: its finishing steps run Armoury Crate updates
     )
 
     Assert-AllyAdmin
@@ -2191,6 +2321,8 @@ function Invoke-AllyOptimize {
     Show-AllySummary -FreeGBBefore $freeBefore
     if (-not $handheld -or -not (Get-AllyArmouryCrateAppId)) {
         Write-AllyLog 'Armoury Crate SE step skipped (not installed or PC mode).' 'Skip'
+    } elseif ($ArmouryCrateAfterRestart) {
+        Write-AllyLog 'Armoury Crate SE updates run after the restart, once Windows updates are done.' 'Info'
     } elseif ($WaitForArmouryCrate) {
         Update-AllyArmouryCrate     # last: ASUS BIOS updates restart the device
     } else {
@@ -2265,6 +2397,16 @@ function Invoke-AllyFinishSetup {
     $reboot = Update-AllyWindows
     Update-AllyStoreApps -Unattended
     Update-AllyApps
+    # Armoury Crate last, and only on the final pass: its BIOS updates restart the device, so it
+    # must not run while Windows still needs a restart of its own.
+    $pass = [int](Get-ItemProperty -Path $script:AllyStateKey -Name 'ResumeCount' -ErrorAction SilentlyContinue).ResumeCount + 1
+    if ($mode -eq 'Handheld' -and (Get-AllyArmouryCrateAppId)) {
+        if ($reboot -and $pass -lt 3) {
+            Write-AllyLog 'Armoury Crate SE updates run after the next restart, once Windows updates are done.' 'Info'
+        } else {
+            [void](Start-AllyArmouryCrateUpdate)
+        }
+    }
     Write-AllyLog 'Finishing steps done.' 'OK'
     Show-AllyDeleted                # totals include the first run
     return [bool]$reboot
@@ -2281,7 +2423,8 @@ if ($MyInvocation.InvocationName -eq '.') {
         Where-Object { $_.Name -notin 'Write-AllyLog', 'Test-AllyProtected', 'Set-AllyRegistryValue', 'Assert-AllyAdmin', 'Test-AllyLauncherInstalled',
                                    'New-AllyMonthlyTaskXml', 'Get-AllyWinget', 'Get-AllyArmouryCrateAppId',
                                    'Remove-AllyAppxPackage', 'Wait-AllyInternet', 'Get-AllyViVeTool',
-                                   'Get-AllyFolderBytes', 'Add-AllyDeleted', 'Reset-AllyDeleted', 'Format-AllySize' } |
+                                   'Get-AllyFolderBytes', 'Add-AllyDeleted', 'Reset-AllyDeleted', 'Format-AllySize',
+                                   'Find-AllyUiElement', 'Invoke-AllyUiElement' } |
         Sort-Object Name |
         ForEach-Object { Write-Host "  $($_.Name)" }
     Write-Host ''
