@@ -256,6 +256,15 @@ function Start-Work {
     $timer.Start()
 }
 
+# When the work is finished, the Optimize button becomes Close.
+$script:finished = $false
+function Set-CloseButton([switch] $Focus) {
+    $script:finished = $true
+    $ui.Go.Content = 'Close'
+    $ui.Go.IsEnabled = $true
+    if ($Focus) { [void]$ui.Go.Focus() }
+}
+
 function Start-RestartCountdown([string] $message) {
     $script:countdownMessage = $message
     $script:countdown = 60
@@ -276,7 +285,7 @@ function Complete-Work {
 
     if (-not $result -or -not $result.Ok) {
         $err = if ($result) { $result.Error } else { 'unknown error' }
-        $ui.Go.Content = 'Stopped'
+        Set-CloseButton -Focus
         $ui.Status.Text = "Stopped: $err  Log: $logFile"
         $ui.Status.Foreground = (New-Object Windows.Media.BrushConverter).ConvertFromString('#FF6B6B')
         if ($Resume) { Unregister-AllyResume }
@@ -284,7 +293,7 @@ function Complete-Work {
     }
 
     if (-not $Resume) {
-        $ui.Go.Content = 'Done'
+        Set-CloseButton
         Start-RestartCountdown 'Done. After the restart this window finishes the last steps by itself.'
         return
     }
@@ -293,13 +302,13 @@ function Complete-Work {
     $count = [int](Get-ItemProperty -Path $script:AllyStateKey -Name 'ResumeCount' -ErrorAction SilentlyContinue).ResumeCount + 1
     Set-ItemProperty -Path $script:AllyStateKey -Name 'ResumeCount' -Value $count -ErrorAction SilentlyContinue
     if ($result.Reboot -and $count -lt 3) {
-        $ui.Go.Content = 'Almost done'
+        Set-CloseButton
         Start-RestartCountdown 'More updates need a restart; this window finishes them after it.'
         return
     }
     Unregister-AllyResume
     Remove-ItemProperty -Path $script:AllyStateKey -Name 'ResumeCount' -ErrorAction SilentlyContinue
-    $ui.Go.Content = 'All done'
+    Set-CloseButton -Focus
     $note = 'All done.'
     if ($ui.Fse.IsChecked) {
         $note += ' Last step: Settings > Gaming > Full screen experience, set Home app to Xbox.'
@@ -322,12 +331,13 @@ $timer.Add_Tick({
     }
 })
 
-$ui.Go.Add_Click({ Start-Work })
+$ui.Go.Add_Click({ if ($script:finished) { $window.Close() } else { Start-Work } })
 $ui.RestartNow.Add_Click({ Restart-Computer -Force })
 $ui.CancelRestart.Add_Click({
     $script:countdown = 0
     $ui.RestartRow.Visibility = 'Collapsed'
     $ui.Status.Text = 'Restart cancelled. Restart when you are ready; the last steps run after it.'
+    [void]$ui.Go.Focus()
 })
 $window.Add_Closing({
     param($s, $e)
