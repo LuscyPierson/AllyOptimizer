@@ -2,7 +2,7 @@
 
 One-button cleanup and setup for the **ROG Xbox Ally** and **ROG Xbox Ally X**, and for **regular Windows PCs**.
 
-It removes Windows bloat, turns off telemetry and ads, sets an Xbox wallpaper everywhere, installs Chrome, and frees up disk space. Everything the handheld needs (Xbox, Armoury Crate, the Store, AMD drivers) is left alone.
+It removes Windows bloat, turns off telemetry and ads, installs Chrome, and frees up disk space. Everything the handheld needs (Xbox, Armoury Crate, the Store, AMD drivers) is left alone.
 
 Running SteamOS instead of Windows? Use [SteamOSOptimizer](https://github.com/LuscyPierson/SteamOSOptimizer).
 
@@ -98,7 +98,6 @@ A System Restore point is always made first. If System Protection is off (common
 | Storage Sense | Cleans temp files and old Recycle Bin items automatically every month. Downloads is never touched. |
 | Xbox theme | Dark mode, Xbox-green (#107C10) accent on Start, the taskbar, title bars and Settings (automatic accent from the wallpaper is turned off), file extensions shown, and File Explorer opens to This PC. |
 | Xbox full screen experience | Both modes. Installs the Xbox app and Gaming Services if missing. On anything other than an Xbox Ally (other handhelds, desktops, laptops, Intel/AMD or ARM) it also unlocks the full screen experience: marks the device as a handheld and turns on its Windows feature flags with ViVeTool. Then opens **Settings > Gaming** so you can set Xbox as the home app. To leave it out, put `set ALLY_FSE=0 && ` in front of the one-line command. |
-| Wallpaper | Sets `xboxWallpaper.jpg` as the desktop, lock screen and sign-in background for every user. |
 | Chrome | Installs **Google Chrome** if it's missing. Your default browser isn't changed. |
 | Xbox app | Installs the **Xbox app** and **Gaming Services** from the Microsoft Store if they're missing, and updates them if they're already there (the Xbox app won't open until a required update is installed), in both modes, even if you leave out the full screen experience. If winget can't install them, it repairs winget's Store source and tries again, then opens the Store page so you can click **Get** or **Update**. |
 | Game runtimes | Installs Visual C++ 2015–2022 (x64 and x86), DirectX and .NET Desktop Runtime 8, which prevents "VCRUNTIME140.dll is missing" errors. |
@@ -114,6 +113,7 @@ A System Restore point is always made first. If System Protection is off (common
 - Armoury Crate SE and other ASUS software (controls, buttons, power settings, RGB)
 - AMD drivers and software, audio, Wi-Fi, Bluetooth, touch
 - Sleep and hibernate
+- Your wallpaper and lock screen
 
 ## Files
 
@@ -127,7 +127,7 @@ A System Restore point is always made first. If System Protection is off (common
 | `make-usb.sh` | Copies AllyOptimizer onto a USB drive from a Mac. |
 | `Main.ps1` | Asks for Administrator rights, confirms with you, runs every step, then restarts (asks first, or counts down 60 seconds when started by the one-line command). |
 | `AllyOptimizer.ps1` | All the functions that do the work. |
-| `xboxWallpaper.jpg` | The wallpaper. Replace it with any image of the same name to use your own. |
+| `xboxWallpaper.jpg` | Wallpaper for `Set-AllyWallpaper`, if you run it yourself. The main run doesn't change your wallpaper. |
 
 ## Running individual steps
 
@@ -220,8 +220,6 @@ C:\ProgramData\AllyOptimizer\AllyOptimizer.log
 ## Things to know
 
 - **Handheld steps only run on the Ally.** Any other device gets PC mode unless you choose Handheld (see [Handheld or PC](#handheld-or-pc)).
-- **Windows Home.** Some settings (such as enforcing the wallpaper for all users) are officially for Pro and higher editions. They usually work on Home. If one doesn't:
-  - **Wallpaper:** set it in Settings > Personalization.
 - **Armoury Crate updates need a tap.** ASUS doesn't offer a command-line or silent updater for Armoury Crate SE, and flashing a BIOS unattended risks bricking the device if power is lost. So the run doesn't wait for it: Armoury Crate SE opens after the restart, and you install its updates from **Settings > Update Center > Check for updates** whenever you like. Keep the handheld plugged in for BIOS updates. To have the run open it and wait instead, use `Invoke-AllyOptimize -WaitForArmouryCrate`.
 - **Auto turn-off timing.** The Ally goes to sleep after 15 idle minutes on battery and then hibernates (fully off). On some devices Windows counts the hibernate timer from when sleep starts, so it can take up to 30 minutes to fully power off. Change the time with `Set-AllyAutoOff -Minutes 10`.
 - **Shader cache.** Games stutter briefly the first time you launch them after a cleanup, while the cache rebuilds.

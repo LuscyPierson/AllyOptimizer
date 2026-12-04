@@ -2083,8 +2083,7 @@ function Invoke-AllyOptimize {
     Set-AllyGamingTweaks
     if ($handheld) { Set-AllyAutoOff }   # on battery: turn off after 15 min idle
     Enable-AllyStorageSense
-    Set-AllyWallpaper
-    Set-AllyAppearance      # after the wallpaper, so Windows doesn't pick an accent from it
+    Set-AllyAppearance      # the wallpaper is left as it is
     if ($NoFullScreenExperience) {
         Write-AllyLog 'Xbox full screen experience skipped (-NoFullScreenExperience).' 'Skip'
     } else {

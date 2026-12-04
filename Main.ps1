@@ -8,7 +8,7 @@
     - Loads AllyOptimizer.ps1 and runs Invoke-AllyOptimize, which calls every step:
         restore point -> remove Widgets/Copilot/Recall -> remove bloat apps -> remove OneDrive
         -> disable telemetry/ads/background apps/services/tasks/startup bloat
-        -> gaming tweaks -> auto turn-off on battery -> Storage Sense -> Xbox theme -> wallpaper
+        -> gaming tweaks -> auto turn-off on battery -> Storage Sense -> Xbox theme
         -> install Chrome -> game runtimes -> disk cleanup
         -> schedule monthly updates -> Windows Update (incl. optional, drivers, other Microsoft
         products) -> Defender -> Store app updates -> app upgrades
@@ -88,7 +88,7 @@ Write-Host ''
 Write-Host 'This will:'
 Write-Host '  - remove bloatware, Widgets, Copilot, Recall and OneDrive'
 Write-Host '  - turn off telemetry, ads and startup/background bloat'
-Write-Host '  - apply gaming tweaks, Xbox dark theme and wallpaper'
+Write-Host '  - apply gaming tweaks and the Xbox dark theme (your wallpaper is left alone)'
 Write-Host '  - set up the Xbox full screen experience'
 Write-Host '  - turn the Ally off after 15 min idle on battery (handheld only)'
 Write-Host '  - install the Xbox app, Chrome and game runtimes'
