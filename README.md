@@ -12,9 +12,9 @@ Running SteamOS instead of Windows? Use [SteamOSOptimizer](https://github.com/Lu
 
 Use whichever is easier:
 - **Browser:** open **[luscypierson.github.io/AllyOptimizer](https://luscypierson.github.io/AllyOptimizer/)** and tap **Download AllyOptimizer**. Open the downloaded file. If Windows says "Windows protected your PC", tap **More info**, then **Run anyway**.
-- **Run box:** press **Win + R**, type this and press Enter:
+- **Run box or cmd:** press **Win + R** (or open cmd), type this and press Enter:
   ```
-  powershell irm luscypierson.github.io/AllyOptimizer/i|iex
+  powershell "irm luscypierson.github.io/AllyOptimizer/i|iex"
   ```
 
 On a handheld the window opens full screen and works with the built-in controller: **A** presses the selected button, and the D-pad moves between buttons. **Optimize** is selected when the window opens, so you just press **A**.
