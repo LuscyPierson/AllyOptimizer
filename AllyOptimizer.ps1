@@ -179,6 +179,71 @@ function Write-AllyLog {
     } catch { }
 }
 
+# --- What was deleted (shown at the end of a run) -----------------------------
+$script:AllyDeletedFile = Join-Path $script:AllyLogDir 'Deleted.json'
+
+function Get-AllyFolderBytes {
+    <# .SYNOPSIS Total size of the files in a folder, in bytes (0 if it doesn't exist). #>
+    param([string] $Path)
+    if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return [double]0 }
+    $sum = (Get-ChildItem -LiteralPath $Path -Recurse -Force -File -ErrorAction SilentlyContinue |
+            Measure-Object -Property Length -Sum).Sum
+    return [double]$(if ($sum) { $sum } else { 0 })
+}
+
+function Get-AllyDeleted {
+    <# .SYNOPSIS Lists what this run deleted (What, Bytes). #>
+    if (-not (Test-Path $script:AllyDeletedFile)) { return @() }
+    try { return @(Get-Content $script:AllyDeletedFile -Raw -ErrorAction Stop | ConvertFrom-Json) } catch { return @() }
+}
+
+function Add-AllyDeleted {
+    <# .SYNOPSIS Records something that was deleted, for the list at the end. #>
+    param([Parameter(Mandatory)] [string] $What, [double] $Bytes = 0)
+    $list = @(Get-AllyDeleted) + [PSCustomObject]@{ What = $What; Bytes = [math]::Max(0, $Bytes) }
+    try {
+        if (-not (Test-Path $script:AllyLogDir)) { New-Item -ItemType Directory -Path $script:AllyLogDir -Force | Out-Null }
+        ConvertTo-Json -InputObject @($list) -Depth 3 | Set-Content -Path $script:AllyDeletedFile -Encoding UTF8
+    } catch { }
+}
+
+function Reset-AllyDeleted {
+    <# .SYNOPSIS Starts a new list of deleted items. #>
+    Remove-Item $script:AllyDeletedFile -Force -ErrorAction SilentlyContinue
+}
+
+function Format-AllySize {
+    param([double] $Bytes)
+    if ($Bytes -ge 1GB) { return '{0:N2} GB' -f ($Bytes / 1GB) }
+    if ($Bytes -ge 1MB) { return '{0:N0} MB' -f ($Bytes / 1MB) }
+    if ($Bytes -gt 0)   { return 'under 1 MB' }
+    return ''
+}
+
+function Get-AllyDeletedTotal {
+    <# .SYNOPSIS Total size of everything this run deleted, as text (for example "3.42 GB"). #>
+    $total = (@(Get-AllyDeleted) | Measure-Object -Property Bytes -Sum).Sum
+    $text = Format-AllySize ([double]$(if ($total) { $total } else { 0 }))
+    if ($text) { $text } else { '0 MB' }
+}
+
+function Show-AllyDeleted {
+    <# .SYNOPSIS Prints how much was deleted and what, under a ======== line. #>
+    $items = @(Get-AllyDeleted)
+    $lines = @('', '========', "Deleted $(Get-AllyDeletedTotal) in all")
+    if ($items.Count -eq 0) {
+        $lines += '  Nothing needed deleting.'
+    } else {
+        foreach ($i in $items) {
+            $size = Format-AllySize $i.Bytes
+            $lines += if ($size) { "  - $($i.What) ($size)" } else { "  - $($i.What)" }
+        }
+    }
+    $lines += ''
+    foreach ($l in $lines) { Write-Host $l -ForegroundColor Green }
+    try { Add-Content -Path $script:AllyLogFile -Value $lines -ErrorAction Stop } catch { }
+}
+
 function Test-AllyAdmin {
     <# .SYNOPSIS Returns $true if the session is elevated. #>
     $id = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -400,11 +465,14 @@ function Remove-AllyBloatApps {
         }
 
         if ($PSCmdlet.ShouldProcess($name, 'Remove app')) {
+            $appBytes = [double]0; $appRemoved = $false; $seen = @{}
             foreach ($p in $pkgs) {
                 Write-AllyLog "Removing $name..."
+                $loc = $p.InstallLocation
+                $size = if ($loc -and -not $seen.ContainsKey($loc)) { $seen[$loc] = $true; Get-AllyFolderBytes $loc } else { 0 }
                 $result = Remove-AllyAppxPackage -FullName $p.PackageFullName
                 switch ($result) {
-                    'OK'      { Write-AllyLog "Removed: $name" 'OK' }
+                    'OK'      { Write-AllyLog "Removed: $name" 'OK'; $appRemoved = $true; $appBytes += $size }
                     'Timeout' {
                         Write-AllyLog "Removing $name took over 3 minutes, so Windows' app installer is stuck. Skipping the rest of the app removals; restart and run AllyOptimizer again to finish them." 'Warn'
                         $appxStuck = $true
@@ -412,6 +480,7 @@ function Remove-AllyBloatApps {
                     default   { Write-AllyLog "Failed to remove $name - $result" 'Error' }
                 }
             }
+            if ($appRemoved) { Add-AllyDeleted -What "App: $name" -Bytes $appBytes }
             if ($appxStuck) { continue }
             # De-provision so new user profiles / feature updates don't bring it back.
             foreach ($pp in $prov) {
@@ -463,11 +532,16 @@ function Remove-AllyOneDrive {
         "$env:SystemRoot\SysWOW64\OneDriveSetup.exe"
     ) | Where-Object { Test-Path $_ } | Select-Object -First 1
 
+    $odDirs = @("$env:LOCALAPPDATA\Microsoft\OneDrive", "$env:ProgramFiles\Microsoft OneDrive", "${env:ProgramFiles(x86)}\Microsoft OneDrive")
+    $odBefore = [double]0; foreach ($d in $odDirs) { $odBefore += Get-AllyFolderBytes $d }
+
     if ($setup) {
         Write-AllyLog 'Uninstalling OneDrive...'
         $proc = Start-Process $setup -ArgumentList '/uninstall' -PassThru -NoNewWindow
         if ($proc.WaitForExit(300000)) {
             Write-AllyLog 'OneDrive uninstalled.' 'OK'
+            $odAfter = [double]0; foreach ($d in $odDirs) { $odAfter += Get-AllyFolderBytes $d }
+            if ($odBefore -gt 0) { Add-AllyDeleted -What 'OneDrive app' -Bytes ($odBefore - $odAfter) }
         } else {
             Write-AllyLog 'OneDrive uninstall took over 5 minutes; continuing. It may finish in the background.' 'Warn'
         }
@@ -1968,21 +2042,25 @@ function Clear-AllyTempFiles {
     Assert-AllyAdmin
     $before = (Get-PSDrive -Name $env:SystemDrive.TrimEnd(':')).Free
 
-    $paths = @(
-        $env:TEMP
-        "$env:SystemRoot\Temp"
-        "$env:SystemRoot\Prefetch"
-        "$env:SystemRoot\SoftwareDistribution\Download"
-        "$env:SystemRoot\Minidump"
-        "$env:ProgramData\Microsoft\Windows\WER\ReportArchive"
-        "$env:ProgramData\Microsoft\Windows\WER\ReportQueue"
-        "$env:LOCALAPPDATA\CrashDumps"
-        "$env:LOCALAPPDATA\Microsoft\Windows\INetCache"
-        "$env:LOCALAPPDATA\D3DSCache"
-        "$env:LOCALAPPDATA\AMD\DxCache"
-        "$env:LOCALAPPDATA\AMD\DxcCache"
-        "$env:LOCALAPPDATA\AMD\VkCache"
-    )
+    # Folder -> name shown in the list of what was deleted.
+    $paths = [ordered]@{}
+    foreach ($pair in @(
+        @($env:TEMP, 'Your temp files'),
+        @("$env:SystemRoot\Temp", 'Windows temp files'),
+        @("$env:SystemRoot\Prefetch", 'Prefetch files'),
+        @("$env:SystemRoot\SoftwareDistribution\Download", 'Windows Update downloads'),
+        @("$env:SystemRoot\Minidump", 'Crash dumps (Windows)'),
+        @("$env:ProgramData\Microsoft\Windows\WER\ReportArchive", 'Error reports'),
+        @("$env:ProgramData\Microsoft\Windows\WER\ReportQueue", 'Queued error reports'),
+        @("$env:LOCALAPPDATA\CrashDumps", 'Crash dumps (apps)'),
+        @("$env:LOCALAPPDATA\Microsoft\Windows\INetCache", 'Internet cache'),
+        @("$env:LOCALAPPDATA\D3DSCache", 'DirectX shader cache'),
+        @("$env:LOCALAPPDATA\AMD\DxCache", 'AMD DirectX shader cache'),
+        @("$env:LOCALAPPDATA\AMD\DxcCache", 'AMD DXC shader cache'),
+        @("$env:LOCALAPPDATA\AMD\VkCache", 'AMD Vulkan shader cache')
+    )) {
+        if (-not $paths.Contains($pair[0])) { $paths[$pair[0]] = $pair[1] }
+    }
 
     # Windows Update cache is locked while wuauserv runs.
     $wu = Get-Service wuauserv -ErrorAction SilentlyContinue
@@ -1993,9 +2071,10 @@ function Clear-AllyTempFiles {
 
     # Never delete AllyOptimizer's own files or the folder this window is running from.
     $keep = @($PSScriptRoot, (Get-Location).ProviderPath) | Where-Object { $_ }
-    foreach ($p in $paths) {
+    foreach ($p in @($paths.Keys)) {
         if (-not (Test-Path $p)) { continue }
         if ($PSCmdlet.ShouldProcess($p, 'Delete contents')) {
+            $sizeBefore = Get-AllyFolderBytes $p
             Get-ChildItem -Path $p -Force -ErrorAction SilentlyContinue |
                 Where-Object {
                     $item = $_.FullName.TrimEnd('\') + '\'
@@ -2003,6 +2082,8 @@ function Clear-AllyTempFiles {
                     -not ($keep | Where-Object { ($_.TrimEnd('\') + '\').StartsWith($item, [StringComparison]::OrdinalIgnoreCase) })
                 } |
                 Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+            $gone = $sizeBefore - (Get-AllyFolderBytes $p)
+            if ($gone -ge 1MB) { Add-AllyDeleted -What $paths[$p] -Bytes $gone }
             Write-AllyLog "Cleared: $p" 'OK'
         }
     }
@@ -2010,12 +2091,20 @@ function Clear-AllyTempFiles {
     if ($wuWasRunning) { Start-Service wuauserv -ErrorAction SilentlyContinue }
 
     if ($PSCmdlet.ShouldProcess('Delivery Optimization cache', 'Delete')) {
-        try { Delete-DeliveryOptimizationCache -Force -ErrorAction Stop; Write-AllyLog 'Cleared Delivery Optimization cache.' 'OK' }
+        $f0 = (Get-PSDrive -Name $env:SystemDrive.TrimEnd(':')).Free
+        try {
+            Delete-DeliveryOptimizationCache -Force -ErrorAction Stop; Write-AllyLog 'Cleared Delivery Optimization cache.' 'OK'
+            $gone = (Get-PSDrive -Name $env:SystemDrive.TrimEnd(':')).Free - $f0
+            if ($gone -ge 1MB) { Add-AllyDeleted -What 'Delivery Optimization cache' -Bytes $gone }
+        }
         catch { Write-AllyLog 'Delivery Optimization cache not cleared (cmdlet unavailable).' 'Skip' }
     }
 
     if ($PSCmdlet.ShouldProcess('Recycle Bin', 'Empty')) {
+        $f0 = (Get-PSDrive -Name $env:SystemDrive.TrimEnd(':')).Free
         Clear-RecycleBin -Force -ErrorAction SilentlyContinue
+        $gone = (Get-PSDrive -Name $env:SystemDrive.TrimEnd(':')).Free - $f0
+        if ($gone -ge 1MB) { Add-AllyDeleted -What 'Recycle Bin' -Bytes $gone }
         Write-AllyLog 'Emptied Recycle Bin.' 'OK'
     }
 
@@ -2065,6 +2154,7 @@ function Invoke-AllyOptimize {
     Write-AllyLog "Device: $($device.Manufacturer) $($device.Model) -> $($device.Variant) ($($device.RamGB) GB RAM). Mode: $Mode"
 
     $freeBefore = [math]::Round((Get-PSDrive -Name $env:SystemDrive.TrimEnd(':')).Free / 1GB, 1)
+    Reset-AllyDeleted
     if (-not (New-AllyRestorePoint)) {
         throw 'No restore point could be made, so nothing was changed. Turn on System Protection in "Create a restore point" (Control Panel) and run AllyOptimizer again.'
     }
@@ -2108,6 +2198,7 @@ function Invoke-AllyOptimize {
     }
 
     Write-AllyLog "All done. Restart the device to finish applying changes. Log: $script:AllyLogFile" 'OK'
+    Show-AllyDeleted                # last: how much was deleted and what
 }
 
 # ---------------------------------------------------------------------------
@@ -2175,6 +2266,7 @@ function Invoke-AllyFinishSetup {
     Update-AllyStoreApps -Unattended
     Update-AllyApps
     Write-AllyLog 'Finishing steps done.' 'OK'
+    Show-AllyDeleted                # totals include the first run
     return [bool]$reboot
 }
 
@@ -2188,7 +2280,8 @@ if ($MyInvocation.InvocationName -eq '.') {
     Get-Command -CommandType Function -Name '*-Ally*' |
         Where-Object { $_.Name -notin 'Write-AllyLog', 'Test-AllyProtected', 'Set-AllyRegistryValue', 'Assert-AllyAdmin', 'Test-AllyLauncherInstalled',
                                    'New-AllyMonthlyTaskXml', 'Get-AllyWinget', 'Get-AllyArmouryCrateAppId',
-                                   'Remove-AllyAppxPackage', 'Wait-AllyInternet', 'Get-AllyViVeTool' } |
+                                   'Remove-AllyAppxPackage', 'Wait-AllyInternet', 'Get-AllyViVeTool',
+                                   'Get-AllyFolderBytes', 'Add-AllyDeleted', 'Reset-AllyDeleted', 'Format-AllySize' } |
         Sort-Object Name |
         ForEach-Object { Write-Host "  $($_.Name)" }
     Write-Host ''

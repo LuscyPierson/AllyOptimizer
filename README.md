@@ -105,6 +105,7 @@ A System Restore point is always made first. If System Protection is off (common
 | Updates | Installs **every** Windows update: security, cumulative, optional and preview updates, ASUS/AMD drivers, and updates for other Microsoft products. Also updates Defender definitions and Microsoft Store apps (Xbox, Gaming Services), and upgrades apps through winget (Chrome and any others you installed). Then sets **Armoury Crate SE** to open after the restart, so you can install BIOS and firmware updates from its Update Center. |
 | Monthly updates | Schedules the updates to run automatically on the 1st of every month (see [Monthly updates](#monthly-updates)). |
 | Summary | Shows a summary at the end: device, disk space freed, which apps are installed (including the Xbox app and Gaming Services), the next update run, and whether a restart is needed. |
+| What was deleted | The very last thing shown, under a `========` line: how much was deleted in all, then each item (every removed app, OneDrive, and each cache or temp folder) with its size. The window's status line shows the total too. After the restart, the list also includes anything the finishing steps removed. |
 
 ### Never touched
 

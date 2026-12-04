@@ -294,7 +294,7 @@ function Complete-Work {
 
     if (-not $Resume) {
         Set-CloseButton
-        Start-RestartCountdown 'Done. After the restart this window finishes the last steps by itself.'
+        Start-RestartCountdown "Done. Deleted $(Get-AllyDeletedTotal) (list in the log above). After the restart this window finishes the last steps by itself."
         return
     }
 
@@ -309,7 +309,7 @@ function Complete-Work {
     Unregister-AllyResume
     Remove-ItemProperty -Path $script:AllyStateKey -Name 'ResumeCount' -ErrorAction SilentlyContinue
     Set-CloseButton -Focus
-    $note = 'All done.'
+    $note = "All done. Deleted $(Get-AllyDeletedTotal) in all (list in the log above)."
     if ($ui.Fse.IsChecked) {
         $note += ' Last step: Settings > Gaming > Full screen experience, set Home app to Xbox.'
     }
