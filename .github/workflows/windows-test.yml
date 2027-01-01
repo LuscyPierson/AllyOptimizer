@@ -1,0 +1,17 @@
+name: Windows test
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run tests in Windows PowerShell 5.1
+        shell: powershell
+        run: .\tests\Test-AllyOptimizer.ps1
