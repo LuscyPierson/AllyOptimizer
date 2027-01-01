@@ -194,7 +194,11 @@ function Get-AllyFolderBytes {
 function Get-AllyDeleted {
     <# .SYNOPSIS Lists what this run deleted (What, Bytes). #>
     if (-not (Test-Path $script:AllyDeletedFile)) { return @() }
-    try { return @(Get-Content $script:AllyDeletedFile -Raw -ErrorAction Stop | ConvertFrom-Json) } catch { return @() }
+    try {
+        # Assign first: Windows PowerShell 5.1 sends a JSON array down the pipeline as one object.
+        $list = Get-Content $script:AllyDeletedFile -Raw -ErrorAction Stop | ConvertFrom-Json
+        return @($list)
+    } catch { return @() }
 }
 
 function Add-AllyDeleted {
@@ -266,8 +270,21 @@ function Test-AllyProtected {
     return $false
 }
 
+$script:AllyRegistryChanges = 0   # how many values needed changing so far
+
+function Test-AllyRegistryValue {
+    <# .SYNOPSIS Returns $true if a registry value already has this type and content. #>
+    param([string] $Path, [string] $Name, $Value, [string] $Type = 'DWord')
+    try {
+        $key = Get-Item -Path $Path -ErrorAction Stop
+        if ($key.GetValueNames() -notcontains $Name) { return $false }
+        if ("$($key.GetValueKind($Name))" -ne $Type) { return $false }
+        return (($key.GetValue($Name) -join ',') -ceq ($Value -join ','))
+    } catch { return $false }
+}
+
 function Set-AllyRegistryValue {
-    <# .SYNOPSIS Creates the key if needed and sets a registry value. #>
+    <# .SYNOPSIS Creates the key if needed and sets a registry value. Skips it if it's already set. #>
     [CmdletBinding(SupportsShouldProcess)]
     param(
         [Parameter(Mandatory)] [string] $Path,
@@ -276,6 +293,11 @@ function Set-AllyRegistryValue {
         [ValidateSet('DWord', 'QWord', 'String', 'ExpandString', 'Binary', 'MultiString')]
         [string] $Type = 'DWord'
     )
+    if (Test-AllyRegistryValue -Path $Path -Name $Name -Value $Value -Type $Type) {
+        Write-AllyLog "Already set: $Path\$Name" 'Skip'
+        return
+    }
+    $script:AllyRegistryChanges++
     if ($PSCmdlet.ShouldProcess("$Path\$Name", "Set to $Value")) {
         try {
             if (-not (Test-Path $Path)) { New-Item -Path $Path -Force -ErrorAction Stop | Out-Null }
@@ -327,6 +349,14 @@ function New-AllyRestorePoint {
 
     Assert-AllyAdmin
     if (-not $PSCmdlet.ShouldProcess('System', "Create restore point '$Description'")) { return $true }
+
+    # Running again soon after: the restore point from before the first run is the useful one.
+    $recent = Get-ComputerRestorePoint -ErrorAction SilentlyContinue |
+        Where-Object { $_.Description -eq $Description -and $_.ConvertToDateTime($_.CreationTime) -ge (Get-Date).AddHours(-24) }
+    if ($recent) {
+        Write-AllyLog 'A restore point from the last 24 hours already exists.' 'Skip'
+        return $true
+    }
 
     $drive = "$env:SystemDrive\"
     $started = (Get-Date).AddMinutes(-1)
@@ -408,6 +438,7 @@ function Remove-AllyAppxPackage {
     $proc = Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -PassThru `
         -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', $cmd)
 
+    $null = $proc.Handle   # keeps ExitCode readable in Windows PowerShell 5.1
     if (-not $proc.WaitForExit($TimeoutSeconds * 1000)) {
         try { $proc.Kill() } catch { }
         return 'Timeout'
@@ -533,6 +564,12 @@ function Remove-AllyOneDrive {
     ) | Where-Object { Test-Path $_ } | Select-Object -First 1
 
     $odDirs = @("$env:LOCALAPPDATA\Microsoft\OneDrive", "$env:ProgramFiles\Microsoft OneDrive", "${env:ProgramFiles(x86)}\Microsoft OneDrive")
+    # Windows keeps OneDriveSetup.exe after an uninstall, so look for the app itself.
+    if (-not ($odDirs | Where-Object { Test-Path (Join-Path $_ 'OneDrive.exe') })) {
+        Write-AllyLog 'OneDrive is already removed.' 'Skip'
+        Set-AllyRegistryValue -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\OneDrive' -Name 'DisableFileSyncNGSC' -Value 1
+        return
+    }
     $odBefore = [double]0; foreach ($d in $odDirs) { $odBefore += Get-AllyFolderBytes $d }
 
     if ($setup) {
@@ -711,10 +748,14 @@ function Remove-AllyShellExtras {
     Set-AllyRegistryValue -Path 'HKCU:\Software\Policies\Microsoft\Windows\WindowsAI' -Name 'DisableClickToDo' -Value 1
     # Widgets taskbar button. Newer Windows 11 builds protect this value from scripts; the
     # AllowNewsAndInterests policy above hides the button anyway, so a refusal is fine.
+    $adv = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
     try {
-        New-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name 'TaskbarDa' `
-            -Value 0 -PropertyType DWord -Force -ErrorAction Stop | Out-Null
-        Write-AllyLog 'Widgets taskbar button hidden.' 'OK'
+        if (Test-AllyRegistryValue -Path $adv -Name 'TaskbarDa' -Value 0) {
+            Write-AllyLog 'Widgets taskbar button is already hidden.' 'Skip'
+        } else {
+            New-ItemProperty -Path $adv -Name 'TaskbarDa' -Value 0 -PropertyType DWord -Force -ErrorAction Stop | Out-Null
+            Write-AllyLog 'Widgets taskbar button hidden.' 'OK'
+        }
     } catch {
         Write-AllyLog 'Windows protects the Widgets button setting; the Widgets policy hides it instead.' 'Skip'
     }
@@ -861,19 +902,34 @@ function Set-AllyAutoOff {
     param([ValidateRange(1, 600)] [int] $Minutes = 15)
 
     Assert-AllyAdmin
+    $seconds = $Minutes * 60
+    $sub      = '238c9fa8-0aad-41ed-83f4-97be242c8f20'   # Sleep
+    $sleepId  = '29f6c1db-86da-48c5-9fdb-f2b67b1f44da'   # Sleep after
+    $hibId    = '9d7815a6-7ee4-497e-8888-515a05f02364'   # Hibernate after
+
+    $plans = @(& powercfg.exe /list | Select-String -Pattern '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})' |
+        ForEach-Object { $_.Matches[0].Value } | Select-Object -Unique)
+
+    # Already set on every plan? The last hex number powercfg prints for a setting is its battery value.
+    $done = $plans.Count -gt 0 -and
+        (Test-AllyRegistryValue -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Power' -Name 'HibernateEnabled' -Value 1)
+    foreach ($plan in $plans) {
+        foreach ($id in $sleepId, $hibId) {
+            if (-not $done) { break }
+            # The text from this setting's GUID up to the next GUID.
+            $text = [regex]::Match((& powercfg.exe /qh $plan $sub 2>$null | Out-String), "$id(?:(?![0-9a-f]{8}-[0-9a-f]{4}-)[\s\S])*").Value
+            $hex = [regex]::Matches($text, '0x[0-9a-fA-F]{8}')
+            $done = $hex.Count -gt 0 -and [Convert]::ToInt64($hex[$hex.Count - 1].Value, 16) -eq $seconds
+        }
+    }
+    if ($done) { Write-AllyLog "Auto turn-off is already set to $Minutes minutes on battery." 'Skip'; return }
+
     if (-not $PSCmdlet.ShouldProcess("All power plans (battery)", "Turn off after $Minutes min idle")) { return }
 
     Write-AllyLog "Setting auto turn-off: $Minutes min idle on battery..."
     & powercfg.exe /hibernate on 2>&1 | Out-Null
     if ($LASTEXITCODE -ne 0) { Write-AllyLog 'Could not enable hibernate; the device will sleep instead of turning off.' 'Warn' }
 
-    $seconds = $Minutes * 60
-    $sub      = '238c9fa8-0aad-41ed-83f4-97be242c8f20'   # Sleep
-    $sleepId  = '29f6c1db-86da-48c5-9fdb-f2b67b1f44da'   # Sleep after
-    $hibId    = '9d7815a6-7ee4-497e-8888-515a05f02364'   # Hibernate after
-
-    $plans = & powercfg.exe /list | Select-String -Pattern '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})' |
-        ForEach-Object { $_.Matches[0].Value } | Select-Object -Unique
     foreach ($plan in $plans) {
         & powercfg.exe /setdcvalueindex $plan $sub $sleepId $seconds | Out-Null   # sleep after N min idle
         & powercfg.exe /setdcvalueindex $plan $sub $hibId   $seconds | Out-Null   # then hibernate (fully off)
@@ -910,6 +966,7 @@ function Set-AllyAppearance {
     param()
 
     Write-AllyLog 'Applying Xbox appearance...'
+    $changesBefore = $script:AllyRegistryChanges
 
     # Dark mode for apps and Windows
     $theme = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
@@ -934,7 +991,6 @@ function Set-AllyAppearance {
     Set-AllyRegistryValue -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Accent' -Name 'AccentPalette' -Value $palette -Type Binary
     Set-AllyRegistryValue -Path 'HKCU:\Software\Microsoft\Windows\DWM' -Name 'ColorizationAfterglow' -Value $green
     Set-AllyRegistryValue -Path 'HKCU:\Software\Microsoft\Windows\DWM' -Name 'EnableWindowColorization' -Value 1
-    Send-AllyColorChange
 
     # File Explorer: show file extensions, open to This PC, no ads/sync nags
     $adv = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
@@ -942,7 +998,13 @@ function Set-AllyAppearance {
     Set-AllyRegistryValue -Path $adv -Name 'LaunchTo'                -Value 1
     Set-AllyRegistryValue -Path $adv -Name 'ShowSyncProviderNotifications' -Value 0
 
+    if ($script:AllyRegistryChanges -eq $changesBefore) {
+        Write-AllyLog 'The Xbox look is already applied.' 'Skip'
+        return
+    }
+
     # Restart Explorer so the theme applies now.
+    if (-not $WhatIfPreference) { Send-AllyColorChange }
     if ($PSCmdlet.ShouldProcess('Explorer', 'Restart to apply theme')) {
         Get-Process explorer -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
         Start-Sleep -Seconds 2
@@ -1092,10 +1154,16 @@ function Enable-AllyFullScreenExperience {
         }
         Set-AllyRegistryValue -Path $oem -Name 'DeviceForm' -Value 0x2E
 
-        if ($PSCmdlet.ShouldProcess("Feature IDs $($script:AllyFseFeatureIds -join ', ')", 'Enable with ViVeTool')) {
+        # A new Windows build can reset the flags, so "done" only counts for the same build.
+        $flags = "$($script:AllyFseFeatureIds -join ',')@$([Environment]::OSVersion.Version.Build)"
+        if (Test-AllyRegistryValue -Path $saved -Name 'FseFlags' -Value $flags -Type String) {
+            Write-AllyLog 'Full screen experience feature flags are already on.' 'Skip'
+        } elseif ($PSCmdlet.ShouldProcess("Feature IDs $($script:AllyFseFeatureIds -join ', ')", 'Enable with ViVeTool')) {
             try {
                 $vive = Get-AllyViVeTool
                 & $vive /enable "/id:$($script:AllyFseFeatureIds -join ',')" 2>&1 | ForEach-Object { Write-AllyLog "ViVeTool: $_" }
+                if ($LASTEXITCODE -ne 0) { throw "ViVeTool exited with $LASTEXITCODE" }
+                Set-AllyRegistryValue -Path $saved -Name 'FseFlags' -Value $flags -Type String
                 Write-AllyLog 'Full screen experience feature flags turned on. Restart to see it.' 'OK'
             } catch {
                 Write-AllyLog "Couldn't turn on the feature flags - $($_.Exception.Message)" 'Error'
@@ -1131,7 +1199,7 @@ function Disable-AllyFullScreenExperience {
             Remove-ItemProperty -Path $oem -Name 'DeviceForm' -ErrorAction SilentlyContinue
             Write-AllyLog 'Removed DeviceForm (device type is back to normal).' 'OK'
         }
-        Remove-ItemProperty -Path $saved -Name 'OriginalDeviceForm' -ErrorAction SilentlyContinue
+        Remove-ItemProperty -Path $saved -Name 'OriginalDeviceForm', 'FseFlags' -ErrorAction SilentlyContinue
     }
     if ($PSCmdlet.ShouldProcess("Feature IDs $($script:AllyFseFeatureIds -join ', ')", 'Reset with ViVeTool')) {
         try {
@@ -1206,7 +1274,9 @@ $script:AllyRuntimes = @(
     [PSCustomObject]@{ Name = 'Visual C++ 2015-2022 (x86)'; WingetId = 'Microsoft.VCRedist.2015+.x86'
                        Url = 'https://aka.ms/vs/17/release/vc_redist.x86.exe'; File = 'vc_redist.x86.exe'; Args = '/install /quiet /norestart' }
     [PSCustomObject]@{ Name = 'DirectX End-User Runtime'; WingetId = 'Microsoft.DirectX'
-                       Url = 'https://download.microsoft.com/download/1/7/1/1718CCC4-6315-4D8E-9543-8E28A4E18C4C/dxwebsetup.exe'; File = 'dxwebsetup.exe'; Args = '/Q' }
+                       Url = 'https://download.microsoft.com/download/1/7/1/1718CCC4-6315-4D8E-9543-8E28A4E18C4C/dxwebsetup.exe'; File = 'dxwebsetup.exe'; Args = '/Q'
+                       # Not listed in installed apps, so look for its files (64-bit and 32-bit).
+                       Files = @("$env:SystemRoot\System32\d3dx9_43.dll", "$env:SystemRoot\SysWOW64\d3dx9_43.dll") }
     [PSCustomObject]@{ Name = '.NET Desktop Runtime 8'; WingetId = 'Microsoft.DotNet.DesktopRuntime.8'
                        Url = $null; File = $null; Args = $null }
 )
@@ -1225,6 +1295,9 @@ function Install-AllyRuntimes {
     $downloadDir = Join-Path $script:AllyLogDir 'Downloads'
 
     foreach ($r in $script:AllyRuntimes) {
+        if ($r.Files -and -not ($r.Files | Where-Object { -not (Test-Path $_) })) {
+            Write-AllyLog "$($r.Name) is already installed." 'Skip'; continue
+        }
         if ($winget) {
             & $winget list --id $r.WingetId --exact --accept-source-agreements --disable-interactivity | Out-Null
             if ($LASTEXITCODE -eq 0) { Write-AllyLog "$($r.Name) is already installed." 'Skip'; continue }
@@ -1683,7 +1756,7 @@ function Update-AllyWindows {
         $toInstall = New-Object -ComObject Microsoft.Update.UpdateColl
         foreach ($u in $result.Updates) {
             if ($u.InstallationBehavior.CanRequestUserInput) { Write-AllyLog "Skipping (needs on-screen input): $($u.Title)" 'Skip'; continue }
-            if (-not $u.EulaAccepted) { $u.AcceptEula() }
+            if (-not $u.EulaAccepted -and -not $WhatIfPreference) { $u.AcceptEula() }
             $toInstall.Add($u) | Out-Null
             $kind = if ($u.Type -eq 2) { 'driver' } elseif ($u.BrowseOnly -or $u.DeploymentAction -eq 4) { 'optional' } else { 'update' }
             Write-AllyLog "Found ($kind): $($u.Title)"
@@ -2063,11 +2136,13 @@ function Register-AllyUpdateSchedule {
         this folder is deleted or moved.
     .PARAMETER Day  Day of the month (1-28). Default 1.
     .PARAMETER Time Time for the background updates (24h, HH:mm). Default 03:00.
+    .PARAMETER KeepExisting Leave tasks that are already set up alone, with the day and time you chose.
     #>
     [CmdletBinding(SupportsShouldProcess)]
     param(
         [ValidateRange(1, 28)] [int] $Day = 1,
-        [ValidatePattern('^\d{2}:\d{2}$')] [string] $Time = '03:00'
+        [ValidatePattern('^([01]\d|2[0-3]):[0-5]\d$')] [string] $Time = '03:00',
+        [switch] $KeepExisting
     )
 
     Assert-AllyAdmin
@@ -2090,12 +2165,22 @@ Update-Ally -Unattended
         Write-AllyLog "Update scripts copied to $script:AllyLogDir" 'OK'
     }
 
+    # A task counts as already set up if it runs the same command (older versions ran a different one).
+    $isSetUp = {
+        param($name, $arguments)
+        $t = Get-ScheduledTask -TaskPath $taskPath -TaskName $name -ErrorAction SilentlyContinue
+        [bool]($t -and @($t.Actions)[0].Arguments -eq $arguments)
+    }
+
     # 1. Background updates as SYSTEM.
+    $monthlyArgs = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$runner`""
     $xml = New-AllyMonthlyTaskXml -AsSystem -Day $Day -Time $Time `
         -Description 'AllyOptimizer: installs Windows (incl. optional and driver), Defender, Microsoft Store and app updates once a month.' `
         -Command 'powershell.exe' `
-        -Arguments "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$runner`""
-    if ($PSCmdlet.ShouldProcess("$taskPath`Monthly Updates", "Schedule on day $Day at $Time")) {
+        -Arguments $monthlyArgs
+    if ($KeepExisting -and (& $isSetUp 'Monthly Updates' $monthlyArgs)) {
+        Write-AllyLog "'Monthly Updates' is already scheduled." 'Skip'
+    } elseif ($PSCmdlet.ShouldProcess("$taskPath`Monthly Updates", "Schedule on day $Day at $Time")) {
         try {
             Register-ScheduledTask -TaskPath $taskPath -TaskName 'Monthly Updates' -Xml $xml -Force -ErrorAction Stop | Out-Null
             Write-AllyLog "Scheduled 'Monthly Updates' on day $Day of every month at $Time." 'OK'
@@ -2110,12 +2195,15 @@ Update-Ally -Unattended
         Write-AllyLog 'Armoury Crate SE not found; skipping its monthly reminder task.' $(if ((Get-AllyDevice).IsAlly) { 'Warn' } else { 'Skip' })
         return
     }
+    $acArgs = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command `". '$coreDest'; Start-AllyArmouryCrateUpdate`""
     $acTime = '{0:HH:mm}' -f ([datetime]::ParseExact($Time, 'HH:mm', $null).AddHours(9))
     $xml = New-AllyMonthlyTaskXml -Day $Day -Time $acTime `
         -Description 'AllyOptimizer: opens Armoury Crate SE once a month and starts its updates (Update Center > Check for updates > Update all).' `
         -Command 'powershell.exe' `
-        -Arguments "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command `". '$coreDest'; Start-AllyArmouryCrateUpdate`""
-    if ($PSCmdlet.ShouldProcess("$taskPath`Armoury Crate Updates", "Schedule on day $Day at $acTime")) {
+        -Arguments $acArgs
+    if ($KeepExisting -and (& $isSetUp 'Armoury Crate Updates' $acArgs)) {
+        Write-AllyLog "'Armoury Crate Updates' is already scheduled." 'Skip'
+    } elseif ($PSCmdlet.ShouldProcess("$taskPath`Armoury Crate Updates", "Schedule on day $Day at $acTime")) {
         try {
             Register-ScheduledTask -TaskPath $taskPath -TaskName 'Armoury Crate Updates' -Xml $xml -Force -ErrorAction Stop | Out-Null
             Write-AllyLog "Scheduled 'Armoury Crate Updates' on day $Day of every month at $acTime." 'OK'
@@ -2311,12 +2399,12 @@ function Invoke-AllyOptimize {
     }
 
     [void](Wait-AllyInternet); Install-AllyChrome
-    [void](Wait-AllyInternet); Install-AllyXboxApp
+    if ($NoFullScreenExperience) { [void](Wait-AllyInternet); Install-AllyXboxApp }   # else the step above did it
     [void](Wait-AllyInternet); Install-AllyRuntimes
 
     Clear-AllyTempFiles
 
-    Register-AllyUpdateSchedule     # run all updates automatically once a month
+    Register-AllyUpdateSchedule -KeepExisting   # run all updates automatically once a month
     [void](Wait-AllyInternet); Update-Ally -SkipArmouryCrate -Unattended:$Quiet
     Show-AllySummary -FreeGBBefore $freeBefore
     if (-not $handheld -or -not (Get-AllyArmouryCrateAppId)) {
@@ -2359,6 +2447,8 @@ function Register-AllyResume {
                         -ExecutionTimeLimit (New-TimeSpan -Hours 4)
         Register-ScheduledTask -TaskPath '\AllyOptimizer\' -TaskName 'Finish setup' -Action $action -Trigger $trigger `
             -Principal $principal -Settings $settings -Force -ErrorAction Stop | Out-Null
+        # Start counting restarts from zero, even if an earlier run stopped partway.
+        Remove-ItemProperty -Path $script:AllyStateKey -Name 'ResumeCount' -ErrorAction SilentlyContinue
         Write-AllyLog 'After the restart, AllyOptimizer finishes the remaining steps by itself.' 'OK'
     } catch {
         Write-AllyLog "Couldn't schedule the finishing steps - $($_.Exception.Message)" 'Warn'
@@ -2396,7 +2486,7 @@ function Invoke-AllyFinishSetup {
     Install-AllyXboxApp
     $reboot = Update-AllyWindows
     Update-AllyStoreApps -Unattended
-    Update-AllyApps
+    Update-AllyApps | Out-Null      # winget's text would otherwise become part of this function's result
     # Armoury Crate last, and only on the final pass: its BIOS updates restart the device, so it
     # must not run while Windows still needs a restart of its own.
     $pass = [int](Get-ItemProperty -Path $script:AllyStateKey -Name 'ResumeCount' -ErrorAction SilentlyContinue).ResumeCount + 1
@@ -2420,7 +2510,7 @@ if ($MyInvocation.InvocationName -eq '.') {
     Write-Host ''
     Write-Host 'AllyOptimizer loaded. Functions:' -ForegroundColor Cyan
     Get-Command -CommandType Function -Name '*-Ally*' |
-        Where-Object { $_.Name -notin 'Write-AllyLog', 'Test-AllyProtected', 'Set-AllyRegistryValue', 'Assert-AllyAdmin', 'Test-AllyLauncherInstalled',
+        Where-Object { $_.Name -notin 'Write-AllyLog', 'Test-AllyProtected', 'Set-AllyRegistryValue', 'Test-AllyRegistryValue', 'Assert-AllyAdmin', 'Test-AllyLauncherInstalled',
                                    'New-AllyMonthlyTaskXml', 'Get-AllyWinget', 'Get-AllyArmouryCrateAppId',
                                    'Remove-AllyAppxPackage', 'Wait-AllyInternet', 'Get-AllyViVeTool',
                                    'Get-AllyFolderBytes', 'Add-AllyDeleted', 'Reset-AllyDeleted', 'Format-AllySize',

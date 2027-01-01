@@ -123,7 +123,7 @@ try {
 
 $elapsed = (Get-Date) - $started
 Write-Host ''
-Write-Host ("Finished in {0:mm\:ss}." -f $elapsed) -ForegroundColor Green
+Write-Host ("Finished in {0:hh\:mm\:ss}." -f $elapsed) -ForegroundColor Green
 Write-Host "Log: $env:ProgramData\AllyOptimizer\AllyOptimizer.log"
 Write-Host ''
 $restartNow = $false

@@ -192,6 +192,14 @@ Remove-AllyBloatApps -Extra 'Some.App' # also remove another app
 Set-AllyWallpaper -Path 'D:\halo.jpg'  # use a different wallpaper
 ```
 
+## Running it again
+
+Running AllyOptimizer again skips what's already done: removed apps, settings, services, runtimes, Chrome, the Xbox look, auto turn-off, and the monthly schedule (your chosen day and time are kept). These still run every time:
+
+- Updates, to pick up anything new.
+- Disk cleanup, to clear what has built up since.
+- The restore point, unless one was made in the last 24 hours.
+
 ## Monthly updates
 
 Running AllyOptimizer creates two tasks in Task Scheduler, under **Task Scheduler Library > AllyOptimizer**:
