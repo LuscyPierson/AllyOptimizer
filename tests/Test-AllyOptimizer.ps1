@@ -83,8 +83,9 @@ foreach ($step in $steps) {
 }
 
 # --- App removal result --------------------------------------------------------
-Test-That 'Removing an app that does not exist reports the error' {
-    $r = Remove-AllyAppxPackage -FullName 'Not.AnApp_1.0.0.0_x64__8wekyb3d8bbwe'
+Test-That 'A removal Windows refuses reports the error' {
+    $system = Get-AppxPackage -AllUsers | Where-Object { $_.NonRemovable -and $_.SignatureKind -eq 'System' } | Select-Object -First 1
+    $r = Remove-AllyAppxPackage -FullName $system.PackageFullName
     Write-Host "  $r"
     $r -ne 'OK' -and $r -ne 'Timeout' -and $r -notmatch '^exit code'
 }

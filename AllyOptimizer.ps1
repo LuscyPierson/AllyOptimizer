@@ -204,7 +204,7 @@ function Get-AllyDeleted {
 function Add-AllyDeleted {
     <# .SYNOPSIS Records something that was deleted, for the list at the end. #>
     param([Parameter(Mandatory)] [string] $What, [double] $Bytes = 0)
-    $list = @(Get-AllyDeleted) + [PSCustomObject]@{ What = $What; Bytes = [math]::Max(0, $Bytes) }
+    $list = @(Get-AllyDeleted) + [PSCustomObject]@{ What = $What; Bytes = [math]::Max([double]0, $Bytes) }
     try {
         if (-not (Test-Path $script:AllyLogDir)) { New-Item -ItemType Directory -Path $script:AllyLogDir -Force | Out-Null }
         ConvertTo-Json -InputObject @($list) -Depth 3 | Set-Content -Path $script:AllyDeletedFile -Encoding UTF8
