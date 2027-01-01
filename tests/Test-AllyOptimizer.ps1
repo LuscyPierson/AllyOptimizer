@@ -3,8 +3,11 @@
     Tests AllyOptimizer on a throwaway GitHub Windows machine (see .github/workflows/windows-test.yml).
 .DESCRIPTION
     Changes real settings on the machine it runs on, so it refuses to run anywhere else.
+    The parts don't depend on each other, so the workflow runs each on its own machine at the same time.
     Not covered: real app removals, restore points, Windows Update, Armoury Crate and the Ally itself.
 #>
+param([ValidateSet('All', 'Basics', 'Settings', 'Updates')] [string] $Part = 'All')
+
 if ($env:GITHUB_ACTIONS -ne 'true') { throw 'This test changes Windows settings; it only runs on GitHub Actions.' }
 
 $ErrorActionPreference = 'Continue'
@@ -19,6 +22,10 @@ function Test-That([string] $Name, [scriptblock] $Check) {
 
 Write-Host "PowerShell $($PSVersionTable.PSVersion)"
 Test-That 'Runs in Windows PowerShell 5.1' { $PSVersionTable.PSVersion.Major -eq 5 }
+
+. (Join-Path $root 'AllyOptimizer.ps1')
+
+if ($Part -in 'All', 'Basics') {
 
 # --- Every script parses -------------------------------------------------------
 foreach ($f in Get-ChildItem $root -Filter *.ps1) {
@@ -37,8 +44,6 @@ Test-That 'The window layout loads' {
     $w = [Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
     $null -ne $w.FindName('Go')
 }
-
-. (Join-Path $root 'AllyOptimizer.ps1')
 
 # --- Preview changes nothing ---------------------------------------------------
 function Update-AllyWindows { return $false }   # searching Windows Update is slow
@@ -71,17 +76,6 @@ foreach ($c in $cases) {
 Test-That 'Registry: a different value is not "already set"' { -not (Test-AllyRegistryValue -Path $key -Name 'Number' -Value 2) }
 Test-That 'Registry: a missing key is not "already set"' { -not (Test-AllyRegistryValue -Path "$key\None" -Name 'x' -Value 0) }
 
-# --- Settings steps: the second run has nothing left to change ------------------
-$steps = 'Disable-AllyTelemetry', 'Disable-AllySuggestions', 'Disable-AllyShellExtras', 'Disable-AllyBackgroundApps',
-         'Set-AllyGamingTweaks', 'Enable-AllyStorageSense', 'Set-AllyAppearance', 'Disable-AllyStartupBloat'
-foreach ($step in $steps) {
-    & $step
-    $before = $script:AllyRegistryChanges
-    & $step
-    $again = $script:AllyRegistryChanges - $before
-    Test-That "${step}: second run changes nothing" { if ($again) { "$again value(s) changed again" } else { $true } }
-}
-
 # --- App removal result --------------------------------------------------------
 Test-That 'A removal Windows refuses reports the error' {
     $system = Get-AppxPackage -AllUsers | Where-Object { $_.NonRemovable -and $_.SignatureKind -eq 'System' } | Select-Object -First 1
@@ -94,6 +88,23 @@ function Start-Process {   # stands in for a removal that works
 }
 Test-That 'A removal that works reports OK' { (Remove-AllyAppxPackage -FullName 'Fake') -eq 'OK' }
 Remove-Item function:Start-Process
+
+Remove-Item $key -Recurse -Force -ErrorAction SilentlyContinue
+
+}
+
+if ($Part -in 'All', 'Settings') {
+
+# --- Settings steps: the second run has nothing left to change ------------------
+$steps = 'Disable-AllyTelemetry', 'Disable-AllySuggestions', 'Disable-AllyShellExtras', 'Disable-AllyBackgroundApps',
+         'Set-AllyGamingTweaks', 'Enable-AllyStorageSense', 'Set-AllyAppearance', 'Disable-AllyStartupBloat'
+foreach ($step in $steps) {
+    & $step
+    $before = $script:AllyRegistryChanges
+    & $step
+    $again = $script:AllyRegistryChanges - $before
+    Test-That "${step}: second run changes nothing" { if ($again) { "$again value(s) changed again" } else { $true } }
+}
 
 # --- Monthly schedule ----------------------------------------------------------
 Register-AllyUpdateSchedule -Day 15 -Time 04:00
@@ -116,6 +127,19 @@ Test-That 'An impossible time is rejected' {
 Unregister-AllyUpdateSchedule
 Test-That 'The schedule can be removed' { -not (Get-ScheduledTask -TaskPath '\AllyOptimizer\' -ErrorAction SilentlyContinue) }
 
+# --- Auto turn-off --------------------------------------------------------------
+Set-AllyAutoOff
+if (Test-AllyRegistryValue -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Power' -Name 'HibernateEnabled' -Value 1) {
+    Set-AllyAutoOff
+    Test-That 'Auto turn-off: second run is skipped' { (Get-Content $script:AllyLogFile -Tail 1) -match 'already set to 15 minutes' }
+} else {
+    Write-Host 'SKIP  Auto turn-off second run (this machine has no hibernate)' -ForegroundColor Yellow
+}
+
+}
+
+if ($Part -in 'All', 'Updates') {
+
 # --- Finishing steps after the restart ------------------------------------------
 if (-not (Test-Path $script:AllyStateKey)) { New-Item $script:AllyStateKey -Force | Out-Null }
 Set-ItemProperty $script:AllyStateKey -Name 'ResumeCount' -Value 2
@@ -130,10 +154,12 @@ function Remove-AllyBloatApps { }
 function Install-AllyXboxApp { }
 function Update-AllyStoreApps { }
 function Update-AllyApps { 'winget text'; 'more winget text' }
+function Update-AllyWindows { return $false }
 Test-That 'Finishing steps: no restart when none is needed' {
     $r = @(Invoke-AllyFinishSetup -Quiet); $r.Count -eq 1 -and $r[0] -eq $false
 }
 function Update-AllyWindows { return $true }
+Remove-ItemProperty $script:AllyStateKey -Name 'LastUpdate' -ErrorAction SilentlyContinue   # else it's skipped as recent
 Test-That 'Finishing steps: restart when Windows needs one' {
     $r = @(Invoke-AllyFinishSetup -Quiet); $r.Count -eq 1 -and $r[0] -eq $true
 }
@@ -171,21 +197,14 @@ $script:AllyUpdateFailed = $true
 Save-AllyUpdateTime
 Test-That 'Updates: a failed check is tried again next time' { -not (Test-AllyUpdatedRecently) }
 $script:AllyUpdateFailed = $false
+$script:AllyQuiet = $false   # the monthly task runs in a fresh session
 Update-Ally -Unattended
 Test-That 'Updates: the monthly update counts, with nothing left over' {
     (Test-AllyUpdatedRecently) -and (Get-ItemProperty $script:AllyStateKey).UpdatesPending -eq 0
 }
 
-# --- Auto turn-off --------------------------------------------------------------
-Set-AllyAutoOff
-if (Test-AllyRegistryValue -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Power' -Name 'HibernateEnabled' -Value 1) {
-    Set-AllyAutoOff
-    Test-That 'Auto turn-off: second run is skipped' { (Get-Content $script:AllyLogFile -Tail 1) -match 'already set to 15 minutes' }
-} else {
-    Write-Host 'SKIP  Auto turn-off second run (this machine has no hibernate)' -ForegroundColor Yellow
 }
 
-Remove-Item $key -Recurse -Force -ErrorAction SilentlyContinue
 Write-Host ''
 if ($script:failed) { Write-Host "$script:failed test(s) failed." -ForegroundColor Red; exit 1 }
 Write-Host 'All tests passed.' -ForegroundColor Green
