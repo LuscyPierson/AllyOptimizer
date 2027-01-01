@@ -138,6 +138,44 @@ Test-That 'Finishing steps: restart when Windows needs one' {
     $r = @(Invoke-AllyFinishSetup -Quiet); $r.Count -eq 1 -and $r[0] -eq $true
 }
 
+# --- Updates are skipped for 24 hours --------------------------------------------
+function Update-AllyWindows { $script:checks++; return $script:needsRestart }
+function Update-AllyDefender { }
+function Set-LastUpdate($HoursAgo, $Pending) {
+    Set-ItemProperty $script:AllyStateKey -Name 'LastUpdate' -Value ([datetime]::UtcNow.AddHours(-$HoursAgo).ToString('o'))
+    Set-ItemProperty $script:AllyStateKey -Name 'UpdatesPending' -Value $Pending
+}
+function Get-Checks([scriptblock] $Run) { $script:checks = 0; & $Run | Out-Null; $script:checks }
+$finish = { Invoke-AllyFinishSetup -Quiet }
+$preview = { Invoke-AllyOptimize -Mode PC -Quiet -WhatIf }
+$script:needsRestart = $false
+Remove-ItemProperty $script:AllyStateKey -Name 'LastUpdate', 'UpdatesPending' -ErrorAction SilentlyContinue
+
+Test-That 'Updates: never run counts as not recent' { -not (Test-AllyUpdatedRecently) }
+Set-LastUpdate 23 0
+Test-That 'Updates: 23 hours ago is recent' { Test-AllyUpdatedRecently }
+Test-That 'Updates: running again within 24 hours does not check' { (Get-Checks $preview) -eq 0 }
+Test-That 'Updates: finishing steps skip them too when nothing is left over' { (Get-Checks $finish) -eq 0 }
+Set-LastUpdate 25 0
+Test-That 'Updates: 25 hours ago is not recent' { -not (Test-AllyUpdatedRecently) }
+Test-That 'Updates: running again after 24 hours checks' { (Get-Checks $preview) -eq 1 }
+Test-That 'Updates: a preview does not count as an update' { -not (Test-AllyUpdatedRecently) }
+Set-LastUpdate 1 1
+$script:needsRestart = $true
+Test-That 'Updates: finishing steps run right after an update' { (Get-Checks $finish) -eq 1 }
+Test-That 'Updates: they run again while Windows needs restarts' { (Get-Checks $finish) -eq 1 }
+$script:needsRestart = $false
+Test-That 'Updates: the last finishing pass runs, then they are skipped' { (Get-Checks $finish) -eq 1 -and (Get-Checks $finish) -eq 0 }
+Set-LastUpdate 1 0
+$script:AllyUpdateFailed = $true
+Save-AllyUpdateTime
+Test-That 'Updates: a failed check is tried again next time' { -not (Test-AllyUpdatedRecently) }
+$script:AllyUpdateFailed = $false
+Update-Ally -Unattended
+Test-That 'Updates: the monthly update counts, with nothing left over' {
+    (Test-AllyUpdatedRecently) -and (Get-ItemProperty $script:AllyStateKey).UpdatesPending -eq 0
+}
+
 # --- Auto turn-off --------------------------------------------------------------
 Set-AllyAutoOff
 if (Test-AllyRegistryValue -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Power' -Name 'HibernateEnabled' -Value 1) {

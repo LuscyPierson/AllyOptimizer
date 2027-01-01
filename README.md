@@ -196,7 +196,7 @@ Set-AllyWallpaper -Path 'D:\halo.jpg'  # use a different wallpaper
 
 Running AllyOptimizer again skips what's already done: removed apps, settings, services, runtimes, Chrome, the Xbox look, auto turn-off, and the monthly schedule (your chosen day and time are kept). These still run every time:
 
-- Updates, to pick up anything new.
+- Updates, unless they already ran in the last 24 hours. To check sooner, run `Update-Ally`.
 - Disk cleanup, to clear what has built up since.
 - The restore point, unless one was made in the last 24 hours.
 

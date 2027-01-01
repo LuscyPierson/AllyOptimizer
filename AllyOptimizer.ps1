@@ -1060,6 +1060,10 @@ function Install-AllyXboxApp {
         $existing = Get-AppxPackage -AllUsers -Name $app.Appx -ErrorAction SilentlyContinue |
             Sort-Object Version -Descending | Select-Object -First 1
         if ($existing) {
+            if ($script:AllySkipUpdates) {
+                Write-AllyLog "$($app.Name) is installed; updates already ran in the last 24 hours." 'Skip'
+                continue
+            }
             if (-not $PSCmdlet.ShouldProcess($app.Name, 'Update from Microsoft Store')) { continue }
             Write-AllyLog "Updating $($app.Name) (installed: $($existing.Version))..."
             # Close it so the update can replace it.
@@ -1655,6 +1659,37 @@ function Reset-AllyWallpaper {
 
 $script:AllyMicrosoftUpdateId = '7971f918-a847-4430-9279-4a52d1efe18d'   # "Microsoft Update" (other MS products)
 
+$script:AllySkipUpdates = $false    # true while a run skips updates because they ran in the last 24 hours
+$script:AllyUpdateFailed = $false   # true if the last Windows Update check or install failed
+
+function Test-AllyUpdatedRecently {
+    <# .SYNOPSIS Returns $true if updates ran in the last 24 hours. #>
+    $last = (Get-ItemProperty -Path $script:AllyStateKey -Name 'LastUpdate' -ErrorAction SilentlyContinue).LastUpdate
+    if (-not $last) { return $false }
+    try { $when = [datetime]::Parse($last, [Globalization.CultureInfo]::InvariantCulture, 'RoundtripKind') } catch { return $false }
+    $hours = ([datetime]::UtcNow - $when.ToUniversalTime()).TotalHours
+    return ($hours -ge 0 -and $hours -lt 24)
+}
+
+function Save-AllyUpdateTime {
+    <#
+    .SYNOPSIS Remembers that updates just ran. Not saved if Windows Update failed, so the next run tries again.
+    .PARAMETER Pending Updates still have steps to finish after a restart.
+    #>
+    [CmdletBinding(SupportsShouldProcess)]
+    param([switch] $Pending)
+    if (-not $PSCmdlet.ShouldProcess($script:AllyStateKey, 'Save when updates ran')) { return }
+    try {
+        if (-not (Test-Path $script:AllyStateKey)) { New-Item -Path $script:AllyStateKey -Force -ErrorAction Stop | Out-Null }
+        Set-ItemProperty -Path $script:AllyStateKey -Name 'UpdatesPending' -Value ([int][bool]$Pending) -ErrorAction Stop
+        if ($script:AllyUpdateFailed) {
+            Remove-ItemProperty -Path $script:AllyStateKey -Name 'LastUpdate' -ErrorAction SilentlyContinue
+        } else {
+            Set-ItemProperty -Path $script:AllyStateKey -Name 'LastUpdate' -Value ([datetime]::UtcNow.ToString('o')) -ErrorAction Stop
+        }
+    } catch { Write-AllyLog "Could not save when updates ran - $($_.Exception.Message)" 'Warn' }
+}
+
 function Wait-AllyInternet {
     <#
     .SYNOPSIS Waits until the internet is reachable (DNS works), up to a time limit.
@@ -1725,6 +1760,7 @@ function Update-AllyWindows {
     param()
 
     Assert-AllyAdmin
+    $script:AllyUpdateFailed = $false
     Enable-AllyMicrosoftUpdate
 
     # Regular updates plus the ones Settings lists under "Optional updates" (drivers, preview
@@ -1748,6 +1784,7 @@ function Update-AllyWindows {
                 $searcher = $session.CreateUpdateSearcher()
                 $result = $searcher.Search($criteria)
             } catch {
+                $script:AllyUpdateFailed = $true
                 Write-AllyLog "Windows Update search failed - $($_.Exception.Message)" 'Error'
                 return $rebootRequired
             }
@@ -1790,6 +1827,7 @@ function Update-AllyWindows {
                 break
             }
         } catch {
+            $script:AllyUpdateFailed = $true
             Write-AllyLog "Windows Update install failed - $($_.Exception.Message)" 'Error'
             break
         }
@@ -2054,6 +2092,7 @@ function Update-Ally {
     Update-AllyDefender
     Update-AllyStoreApps -Unattended:$Unattended
     Update-AllyApps
+    Save-AllyUpdateTime -Pending:(-not $Unattended -or $script:AllyQuiet)   # the monthly task has no finishing steps
     if (-not $Unattended -and -not $SkipArmouryCrate) {
         Update-AllyArmouryCrate -NoWait:$NoWait     # last: BIOS updates restart the device
     }
@@ -2377,6 +2416,8 @@ function Invoke-AllyOptimize {
         throw 'No restore point could be made, so nothing was changed. Turn on System Protection in "Create a restore point" (Control Panel) and run AllyOptimizer again.'
     }
 
+    $script:AllySkipUpdates = Test-AllyUpdatedRecently
+
     Remove-AllyShellExtras          # uninstalls Widgets, Copilot, Recall (+ policies)
     if ($handheld) { Remove-AllyBloatApps } else { Remove-AllyBloatApps -Keep $script:AllyPcKeepApps }
     Remove-AllyOneDrive
@@ -2405,10 +2446,17 @@ function Invoke-AllyOptimize {
     Clear-AllyTempFiles
 
     Register-AllyUpdateSchedule -KeepExisting   # run all updates automatically once a month
-    [void](Wait-AllyInternet); Update-Ally -SkipArmouryCrate -Unattended:$Quiet
+    if ($script:AllySkipUpdates) {
+        Write-AllyLog 'Updates already ran in the last 24 hours; not checking again.' 'Skip'
+    } else {
+        [void](Wait-AllyInternet); Update-Ally -SkipArmouryCrate -Unattended:$Quiet
+    }
     Show-AllySummary -FreeGBBefore $freeBefore
     if (-not $handheld -or -not (Get-AllyArmouryCrateAppId)) {
         Write-AllyLog 'Armoury Crate SE step skipped (not installed or PC mode).' 'Skip'
+    } elseif ($script:AllySkipUpdates -and -not $WaitForArmouryCrate) {
+        # Nothing new to start. Finishing steps left from an earlier run still do theirs.
+        Write-AllyLog 'Armoury Crate SE updates skipped; updates already ran in the last 24 hours.' 'Skip'
     } elseif ($ArmouryCrateAfterRestart) {
         Write-AllyLog 'Armoury Crate SE updates run after the restart, once Windows updates are done.' 'Info'
     } elseif ($WaitForArmouryCrate) {
@@ -2417,6 +2465,7 @@ function Invoke-AllyOptimize {
         Update-AllyArmouryCrate -AtNextSignIn   # no pause: opens after the restart
     }
 
+    $script:AllySkipUpdates = $false
     Write-AllyLog "All done. Restart the device to finish applying changes. Log: $script:AllyLogFile" 'OK'
     Show-AllyDeleted                # last: how much was deleted and what
 }
@@ -2483,20 +2532,31 @@ function Invoke-AllyFinishSetup {
     [void](Wait-AllyInternet -TimeoutSeconds 300)
     # Removals that got stuck before the restart.
     if ($mode -eq 'Handheld') { Remove-AllyBloatApps } else { Remove-AllyBloatApps -Keep $script:AllyPcKeepApps }
+    # Updates, unless they're all finished and ran in the last 24 hours. Right after a run that
+    # installed updates they're still pending: some only appear after the restart.
+    $pending = (Get-ItemProperty -Path $script:AllyStateKey -Name 'UpdatesPending' -ErrorAction SilentlyContinue).UpdatesPending
+    $script:AllySkipUpdates = $pending -ne 1 -and (Test-AllyUpdatedRecently)
     Install-AllyXboxApp
-    $reboot = Update-AllyWindows
-    Update-AllyStoreApps -Unattended
-    Update-AllyApps | Out-Null      # winget's text would otherwise become part of this function's result
+    $reboot = $false
+    if ($script:AllySkipUpdates) {
+        Write-AllyLog 'Updates already ran in the last 24 hours; not checking again.' 'Skip'
+    } else {
+        $reboot = Update-AllyWindows
+        Update-AllyStoreApps -Unattended
+        Update-AllyApps | Out-Null  # winget's text would otherwise become part of this function's result
+    }
     # Armoury Crate last, and only on the final pass: its BIOS updates restart the device, so it
     # must not run while Windows still needs a restart of its own.
     $pass = [int](Get-ItemProperty -Path $script:AllyStateKey -Name 'ResumeCount' -ErrorAction SilentlyContinue).ResumeCount + 1
-    if ($mode -eq 'Handheld' -and (Get-AllyArmouryCrateAppId)) {
+    if (-not $script:AllySkipUpdates) { Save-AllyUpdateTime -Pending:($reboot -and $pass -lt 3) }
+    if ($mode -eq 'Handheld' -and -not $script:AllySkipUpdates -and (Get-AllyArmouryCrateAppId)) {
         if ($reboot -and $pass -lt 3) {
             Write-AllyLog 'Armoury Crate SE updates run after the next restart, once Windows updates are done.' 'Info'
         } else {
             [void](Start-AllyArmouryCrateUpdate)
         }
     }
+    $script:AllySkipUpdates = $false
     Write-AllyLog 'Finishing steps done.' 'OK'
     Show-AllyDeleted                # totals include the first run
     return [bool]$reboot
@@ -2514,7 +2574,7 @@ if ($MyInvocation.InvocationName -eq '.') {
                                    'New-AllyMonthlyTaskXml', 'Get-AllyWinget', 'Get-AllyArmouryCrateAppId',
                                    'Remove-AllyAppxPackage', 'Wait-AllyInternet', 'Get-AllyViVeTool',
                                    'Get-AllyFolderBytes', 'Add-AllyDeleted', 'Reset-AllyDeleted', 'Format-AllySize',
-                                   'Find-AllyUiElement', 'Invoke-AllyUiElement' } |
+                                   'Find-AllyUiElement', 'Invoke-AllyUiElement', 'Test-AllyUpdatedRecently', 'Save-AllyUpdateTime' } |
         Sort-Object Name |
         ForEach-Object { Write-Host "  $($_.Name)" }
     Write-Host ''
